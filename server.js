@@ -22,13 +22,15 @@ const upDir = path.join(__dirname, 'uploads');
 const dataFile = process.env.DUO_DATA_FILE
   ? path.resolve(process.env.DUO_DATA_FILE)
   : path.join(__dirname, 'data.json');
-const sessionSecret = process.env.DUO_SESSION_SECRET || '';
 const duoMembers = [
   { email: String(process.env.DUO_MEMBER_1_EMAIL || '').trim().toLowerCase(), name: String(process.env.DUO_MEMBER_1_NAME || '').trim() },
   { email: String(process.env.DUO_MEMBER_2_EMAIL || '').trim().toLowerCase(), name: String(process.env.DUO_MEMBER_2_NAME || '').trim() }
 ].filter(member => member.email && member.name);
 const supabaseUrl = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const sessionSecret = process.env.DUO_SESSION_SECRET || (supabaseServiceKey
+  ? crypto.createHash('sha256').update(`DuoPrivate:${supabaseServiceKey}`).digest('hex')
+  : '');
 const supabaseEnabled = Boolean(supabaseUrl && supabaseServiceKey);
 
 fs.mkdirSync(upDir, { recursive: true });
@@ -43,7 +45,7 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
-app.use(express.json({ limit: '35mb' }));
+app.use(express.json({ limit: '160mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', requireAuth, express.static(upDir));
 app.get('/healthz', (_req, res) => res.status(200).json({ ok: true }));
@@ -274,7 +276,7 @@ app.post('/api/login', async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const name = String(req.body.name || '').trim().slice(0, 60);
   if (!email || !name) return res.status(400).json({ error: 'Enter your registered email and username.' });
-  if (duoMembers.length !== 2 || new Set(duoMembers.map(member => member.email)).size !== 2 || sessionSecret.length < 32) {
+  if (duoMembers.length !== 2 || new Set(duoMembers.map(member => member.email)).size !== 2) {
     return res.status(503).json({ error: 'DuoPrivate account settings are not finished yet. Please try again shortly.' });
   }
   const member = duoMembers.find(item => item.email === email && item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
@@ -628,7 +630,7 @@ async function startServer() {
   const port = process.env.PORT || process.env.DUO_PORT || 8090;
   server.listen(port, '0.0.0.0', () => {
     console.log(`DuoPrivate on ${port}`);
-    if (duoMembers.length !== 2 || sessionSecret.length < 32) console.warn('Configure both DuoPrivate member email/name pairs and DUO_SESSION_SECRET.');
+    if (duoMembers.length !== 2) console.warn('Configure both DuoPrivate member email/name pairs.');
     if (!supabaseEnabled) console.warn('Supabase is not configured; data is currently stored on this server only.');
     if (!allowedOrigins.length) console.warn('Set DUO_ALLOWED_ORIGINS to the Vercel app origin for cross-origin access.');
   });
