@@ -42,16 +42,15 @@ function escapeHtml(value) {
 async function login() {
   const email = $('emailInput').value.trim().toLowerCase();
   const name = $('nameInput').value.trim();
-  const accessCode = $('accessCodeInput').value;
-  if (!email || !accessCode) {
-    $('loginError').textContent = 'Enter your email and the shared private code.';
+  if (!email || !name) {
+    $('loginError').textContent = 'Enter your registered email and username.';
     return;
   }
   try {
     const res = await fetch(apiUrl('/api/login'), {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({email, name, accessCode})
+      body: JSON.stringify({email, name})
     });
     const data = await res.json();
     if (!res.ok) {
@@ -62,7 +61,6 @@ async function login() {
     authToken = data.token;
     localStorage.setItem('duoUser', JSON.stringify(me));
     localStorage.setItem('duoToken', authToken);
-    $('accessCodeInput').value = '';
     socket.auth = { token: authToken };
     socket.connect();
     enterApp();
@@ -88,7 +86,6 @@ function enterApp() {
 $('loginBtn').onclick = login;
 $('emailInput').onkeydown = e => { if (e.key === 'Enter') login(); };
 $('nameInput').onkeydown = e => { if (e.key === 'Enter') login(); };
-$('accessCodeInput').onkeydown = e => { if (e.key === 'Enter') login(); };
 
 try {
   const saved = JSON.parse(localStorage.getItem('duoUser') || 'null');
@@ -533,7 +530,7 @@ socket.on('connect_error', error => {
     localStorage.removeItem('duoToken');
     authToken = '';
     me = null;
-    $('loginError').textContent = 'Your sign-in expired. Enter your email and shared code again.';
+    $('loginError').textContent = 'Your sign-in expired. Enter your registered email and username again.';
     show('loginView');
   } else {
     $('loginError').textContent = 'Unable to connect right now. Try again.';
