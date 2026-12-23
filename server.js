@@ -1,0 +1,658 @@
+const express = require('express');
+const http = require('http');
+const { Server } = require('socket.io');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
+
+const app = express();
+const server = http.createServer(app);
+const allowedOrigins = String(process.env.DUO_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(origin => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+const io = new Server(server, {
+  cors: {
+    origin: allowedOrigins,
+    methods: ['GET', 'POST']
+  }
+});
+const upDir = path.join(__dirname, 'uploads');
+const dataFile = process.env.DUO_DATA_FILE
+  ? path.resolve(process.env.DUO_DATA_FILE)
+  : path.join(__dirname, 'data.json');
+const accessCode = process.env.DUO_ACCESS_CODE || '';
+const supabaseUrl = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const supabaseEnabled = Boolean(supabaseUrl && supabaseServiceKey);
+
+fs.mkdirSync(upDir, { recursive: true });
+app.use((req, res, next) => {
+  const origin = String(req.get('Origin') || '').replace(/\/+$/, '');
+  if (origin && allowedOrigins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Vary', 'Origin');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+app.use(express.json({ limit: '35mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+app.use('/uploads', requireAuth, express.static(upDir));
+app.get('/healthz', (_req, res) => res.status(200).json({ ok: true }));
+
+function emptyState() {
+  return { chat: [], notifications: [], watch: { url: '', type: 'youtube', time: 0, playing: false }, comments: [], profiles: {} };
+}
+
+function loadState() {
+  if (!fs.existsSync(dataFile)) return emptyState();
+  const saved = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+  return { ...emptyState(), ...saved, profiles: saved.profiles || {} };
+}
+
+let state = loadState();
+const online = new Map();
+
+function persistState() {
+  fs.writeFileSync(dataFile, JSON.stringify(state));
+}
+
+async function supabaseRequest(route, { method = 'GET', body, prefer } = {}) {
+  const response = await fetch(`${supabaseUrl}/rest/v1/${route}`, {
+    method,
+    headers: {
+      apikey: supabaseServiceKey,
+      Authorization: `Bearer ${supabaseServiceKey}`,
+      'Content-Type': 'application/json',
+      ...(prefer ? { Prefer: prefer } : {})
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+  if (!response.ok) {
+    const error = new Error(`Supabase ${method} request failed (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+function mapCloudProfile(row) {
+  return {
+    name: row.display_name,
+    avatar: row.avatar_path || '',
+    lastSeen: row.last_seen_at ? Date.parse(row.last_seen_at) : null
+  };
+}
+
+function mapCloudMessage(row) {
+  return {
+    id: row.id,
+    type: row.message_type,
+    text: row.body || '',
+    url: row.media_path ? `/media/${encodeURIComponent(row.media_path)}` : '',
+    fileName: row.media_name || '',
+    user: { email: row.sender_email, name: state.profiles[row.sender_email]?.name || 'Private' },
+    at: Date.parse(row.created_at)
+  };
+}
+
+async function refreshCloudProfiles() {
+  if (!supabaseEnabled) return;
+  const rows = await supabaseRequest('duo_profiles?select=email,display_name,avatar_path,last_seen_at');
+  state.profiles = Object.fromEntries(rows.map(row => [row.email, mapCloudProfile(row)]));
+}
+
+async function loadCloudMessages() {
+  const query = new URLSearchParams({
+    select: 'id,sender_email,message_type,body,media_path,media_name,created_at',
+    order: 'created_at.asc',
+    limit: '500'
+  });
+  const rows = await supabaseRequest(`duo_messages?${query}`);
+  return rows.map(mapCloudMessage);
+}
+
+async function loadCloudNotifications(email) {
+  const query = new URLSearchParams({
+    select: 'id,recipient_email,sender_email,kind,body,created_at,read_at',
+    recipient_email: `eq.${email}`,
+    order: 'created_at.desc',
+    limit: '100'
+  });
+  const rows = await supabaseRequest(`duo_notifications?${query}`);
+  return rows.map(row => ({
+    id: row.id,
+    recipientEmail: row.recipient_email,
+    senderEmail: row.sender_email,
+    senderName: state.profiles[row.sender_email]?.name || 'Your person',
+    kind: row.kind,
+    body: row.body,
+    at: Date.parse(row.created_at),
+    readAt: row.read_at ? Date.parse(row.read_at) : null
+  }));
+}
+
+async function loadCloudWatch() {
+  const rows = await supabaseRequest('duo_watch_state?id=eq.1&select=media_url,media_type,position_seconds,is_playing,updated_at');
+  const row = rows[0];
+  return row ? {
+    url: row.media_url,
+    type: row.media_type,
+    time: row.position_seconds,
+    playing: row.is_playing,
+    updatedAt: Date.parse(row.updated_at)
+  } : state.watch;
+}
+
+async function loadCloudWatchComments() {
+  const query = new URLSearchParams({
+    select: 'id,sender_email,body,video_seconds,created_at',
+    order: 'created_at.asc',
+    limit: '500'
+  });
+  const rows = await supabaseRequest(`duo_watch_comments?${query}`);
+  return rows.map(row => ({
+    id: row.id,
+    text: row.body,
+    videoTime: row.video_seconds,
+    user: { email: row.sender_email, name: state.profiles[row.sender_email]?.name || 'Private' },
+    at: Date.parse(row.created_at)
+  }));
+}
+
+function isLegacyPlaceholder(email) {
+  return email === 'greg@duo.private' || email === 'her@duo.private';
+}
+
+function findNameOwner(name, excludedEmail) {
+  const normalizedName = String(name || '').trim().toLocaleLowerCase();
+  return Object.entries(state.profiles).find(([email, profile]) =>
+    email !== excludedEmail &&
+    !isLegacyPlaceholder(email) &&
+    String(profile.name || '').trim().toLocaleLowerCase() === normalizedName
+  )?.[0] || null;
+}
+
+function getPresence() {
+  return Object.entries(state.profiles)
+    .filter(([email]) => !isLegacyPlaceholder(email))
+    .map(([email, profile]) => ({
+      email,
+      name: profile.name || 'Private',
+      avatar: profile.avatar || '',
+      online: Boolean(online.get(email)?.size),
+      lastSeen: profile.lastSeen || null
+    }));
+}
+
+function publishPresence() {
+  io.emit('presence:update', getPresence());
+}
+
+async function addNotification(recipientEmail, sender, kind, body) {
+  const item = {
+    id: crypto.randomUUID(),
+    recipientEmail,
+    senderEmail: sender.email,
+    senderName: sender.name,
+    kind,
+    body: String(body || '').slice(0, 180),
+    at: Date.now(),
+    readAt: null
+  };
+  if (supabaseEnabled) {
+    const query = new URLSearchParams({ select: 'id,created_at,read_at' });
+    const rows = await supabaseRequest(`duo_notifications?${query}`, {
+      method: 'POST',
+      body: { recipient_email: recipientEmail, sender_email: sender.email, kind, body: item.body },
+      prefer: 'return=representation'
+    });
+    if (rows[0]) {
+      item.id = rows[0].id;
+      item.at = Date.parse(rows[0].created_at);
+      item.readAt = rows[0].read_at ? Date.parse(rows[0].read_at) : null;
+    }
+  } else {
+    state.notifications.push(item);
+    persistState();
+  }
+  io.to(`user:${recipientEmail}`).emit('notification:new', item);
+}
+
+function createSessionToken(user) {
+  const payload = Buffer.from(JSON.stringify({
+    email: user.email,
+    expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', accessCode).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+function getSessionUser(token) {
+  if (!accessCode || typeof token !== 'string') return null;
+  const [payload, signature] = token.split('.');
+  if (!payload || !signature) return null;
+  const expected = crypto.createHmac('sha256', accessCode).update(payload).digest();
+  let actual;
+  try {
+    actual = Buffer.from(signature, 'base64url');
+  } catch {
+    return null;
+  }
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
+  try {
+    const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    const profile = state.profiles[session.email];
+    if (!profile || session.expiresAt <= Date.now()) return null;
+    return { email: session.email, name: profile.name };
+  } catch {
+    return null;
+  }
+}
+
+function requireAuth(req, res, next) {
+  const authorization = String(req.get('Authorization') || '');
+  const cookie = String(req.get('Cookie') || '').match(/(?:^|;\s*)duo_session=([^;]+)/);
+  const cookieToken = cookie?.[1] || '';
+  const token = authorization.replace(/^Bearer\s+/i, '') || cookieToken;
+  const user = getSessionUser(token);
+  if (!user) return res.status(401).json({ error: 'Sign in again to continue.' });
+  req.user = user;
+  next();
+}
+
+app.post('/api/login', async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const name = String(req.body.name || '').trim().slice(0, 60);
+  const submittedCode = String(req.body.accessCode || '');
+  if (accessCode.length < 8) {
+    return res.status(503).json({ error: 'The private code needs to be set up with at least 8 characters.' });
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Enter a valid email address.' });
+  }
+  if (isLegacyPlaceholder(email)) {
+    return res.status(400).json({ error: 'Use your own email address, not a demo account.' });
+  }
+  const submittedBuffer = Buffer.from(submittedCode);
+  const expectedBuffer = Buffer.from(accessCode);
+  if (submittedBuffer.length !== expectedBuffer.length ||
+      !crypto.timingSafeEqual(submittedBuffer, expectedBuffer)) {
+    return res.status(401).json({ error: 'That private code is not correct.' });
+  }
+  try {
+    if (supabaseEnabled) await refreshCloudProfiles();
+    let profile = state.profiles[email];
+    if (profile && name && name.trim().toLocaleLowerCase() !== profile.name.trim().toLocaleLowerCase()) {
+      return res.status(401).json({ error: 'That email is already registered with a different display name.' });
+    }
+    if (!profile) {
+      const memberCount = Object.keys(state.profiles).filter(memberEmail => !isLegacyPlaceholder(memberEmail)).length;
+      if (memberCount >= 2) {
+        return res.status(403).json({ error: 'This private space already has its two accounts.' });
+      }
+      if (!name) return res.status(400).json({ error: 'Choose the name you want people to see.' });
+      if (findNameOwner(name)) {
+        return res.status(409).json({ error: 'That display name is already in use. Choose a different one.' });
+      }
+      profile = { name, avatar: '', lastSeen: null };
+      if (supabaseEnabled) {
+        await supabaseRequest('duo_profiles', {
+          method: 'POST',
+          body: { email, display_name: name },
+          prefer: 'return=minimal'
+        });
+      }
+      state.profiles[email] = profile;
+      if (!supabaseEnabled) persistState();
+    }
+    const user = { email, name: profile.name || name, avatar: profile.avatar || '' };
+    const token = createSessionToken(user);
+    const secure = req.secure || req.get('x-forwarded-proto') === 'https';
+    res.setHeader('Set-Cookie', `duo_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure ? '; Secure' : ''}`);
+    res.json({ ok: true, user, token });
+  } catch (error) {
+    console.error('DuoPrivate login storage failed:', error.message);
+    if (error.status === 409) {
+      return res.status(409).json({ error: 'That display name is already in use. Choose a different one.' });
+    }
+    res.status(503).json({ error: 'Could not load your profile. Try again shortly.' });
+  }
+});
+
+app.post('/api/upload', requireAuth, async (req, res) => {
+  const dataUrl = String(req.body.dataUrl || '');
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return res.status(400).json({ error: 'Bad file.' });
+  const buffer = Buffer.from(match[2], 'base64');
+  const fileName = String(req.body.fileName || 'upload.bin').slice(0, 180);
+  const ext = path.extname(fileName).slice(0, 12) || '.bin';
+  const storedName = `${crypto.randomUUID()}${ext}`;
+  if (supabaseEnabled) {
+    try {
+      const response = await fetch(`${supabaseUrl}/storage/v1/object/duo-media/${encodeURIComponent(storedName)}`, {
+        method: 'POST',
+        headers: {
+          apikey: supabaseServiceKey,
+          Authorization: `Bearer ${supabaseServiceKey}`,
+          'Content-Type': match[1],
+          'x-upsert': 'false'
+        },
+        body: buffer
+      });
+      if (!response.ok) {
+        console.error('Supabase media upload failed:', response.status);
+        return res.status(502).json({ error: 'Could not save this media to cloud storage.' });
+      }
+      return res.json({ url: `/media/${storedName}`, fileName, mime: match[1] });
+    } catch (error) {
+      console.error('Supabase media upload failed:', error.message);
+      return res.status(503).json({ error: 'Cloud storage is temporarily unavailable.' });
+    }
+  }
+  fs.writeFileSync(path.join(upDir, storedName), buffer);
+  res.json({ url: `/uploads/${storedName}`, fileName, mime: match[1] });
+});
+
+app.get('/media/:filename', requireAuth, async (req, res) => {
+  if (!supabaseEnabled || !/^[\w.-]+$/.test(req.params.filename)) return res.sendStatus(404);
+  try {
+    const response = await fetch(`${supabaseUrl}/storage/v1/object/duo-media/${encodeURIComponent(req.params.filename)}`, {
+      headers: { apikey: supabaseServiceKey, Authorization: `Bearer ${supabaseServiceKey}` }
+    });
+    if (!response.ok) return res.sendStatus(response.status === 404 ? 404 : 502);
+    res.setHeader('Content-Type', response.headers.get('content-type') || 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'inline');
+    res.send(Buffer.from(await response.arrayBuffer()));
+  } catch (error) {
+    console.error('Supabase media download failed:', error.message);
+    res.status(503).json({ error: 'Cloud storage is temporarily unavailable.' });
+  }
+});
+
+io.use((socket, next) => {
+  const user = getSessionUser(socket.handshake.auth?.token);
+  if (!user) return next(new Error('Unauthorized'));
+  socket.data.user = user;
+  next();
+});
+
+io.on('connection', socket => {
+  const email = socket.data.user.email;
+  socket.join(`user:${email}`);
+  if (!online.has(email)) online.set(email, new Set());
+  online.get(email).add(socket.id);
+  publishPresence();
+  (async () => {
+    try {
+      if (supabaseEnabled) {
+        await refreshCloudProfiles();
+        const [chat, notifications, watch, comments] = await Promise.all([
+          loadCloudMessages(),
+          loadCloudNotifications(email),
+          loadCloudWatch(),
+          loadCloudWatchComments()
+        ]);
+        state.watch = watch;
+        state.comments = comments;
+        if (socket.connected) socket.emit('init', { chat, comments, watch, presence: getPresence(), notifications });
+      } else if (socket.connected) {
+        socket.emit('init', {
+          chat: state.chat,
+          comments: state.comments,
+          watch: state.watch,
+          presence: getPresence(),
+          notifications: state.notifications.filter(item => item.recipientEmail === email)
+        });
+      }
+      publishPresence();
+    } catch (error) {
+      console.error('DuoPrivate history load failed:', error.message);
+      socket.emit('app:error', { message: 'Your saved chat could not be loaded.' });
+    }
+  })();
+
+  socket.on('profile:update', async profile => {
+    const user = socket.data.user;
+    if (!user) return;
+    const name = String(profile?.name || '').trim().slice(0, 60);
+    if (!name) return;
+    const avatar = String(profile?.avatar || '');
+    if (avatar && !/^\/(?:uploads|media)\/[\w.-]+$/.test(avatar)) return;
+    if (findNameOwner(name, user.email)) {
+      socket.emit('app:error', { message: 'That display name is already in use. Choose a different one.' });
+      return;
+    }
+    try {
+      if (supabaseEnabled) {
+        const filter = new URLSearchParams({ email: `eq.${user.email}` });
+        await supabaseRequest(`duo_profiles?${filter}`, {
+          method: 'PATCH',
+          body: { display_name: name, avatar_path: avatar }
+        });
+      }
+      state.profiles[user.email] = { ...state.profiles[user.email], name, avatar };
+      socket.data.user.name = name;
+      if (!supabaseEnabled) persistState();
+      publishPresence();
+    } catch (error) {
+      console.error('DuoPrivate profile update failed:', error.message);
+      socket.emit('app:error', {
+        message: error.status === 409
+          ? 'That display name is already in use. Choose a different one.'
+          : 'Your profile could not be saved.'
+      });
+    }
+  });
+
+  socket.on('chat:msg', async message => {
+    const user = socket.data.user;
+    if (!user || !message || typeof message !== 'object') return;
+    const type = String(message.type || 'text');
+    const url = String(message.url || '');
+    if (!['text', 'image', 'video', 'audio'].includes(type)) return;
+    if (url && !/^\/(?:uploads|media)\/[\w.-]+$/.test(url)) return;
+    const text = String(message.text || '').slice(0, 10000);
+    const fileName = String(message.fileName || '').slice(0, 180);
+    if (!text && !url) return;
+    let item;
+    try {
+      if (supabaseEnabled) {
+        const mediaPath = url.startsWith('/media/') ? decodeURIComponent(url.slice('/media/'.length)) : '';
+        const query = new URLSearchParams({ select: 'id,sender_email,message_type,body,media_path,media_name,created_at' });
+        const rows = await supabaseRequest(`duo_messages?${query}`, {
+          method: 'POST',
+          body: { sender_email: user.email, message_type: type, body: text, media_path: mediaPath, media_name: fileName },
+          prefer: 'return=representation'
+        });
+        item = mapCloudMessage(rows[0]);
+      } else {
+        item = { id: crypto.randomUUID(), type, text, url, fileName, user: { ...user }, at: Date.now() };
+        state.chat.push(item);
+        persistState();
+      }
+    } catch (error) {
+      console.error('DuoPrivate message save failed:', error.message);
+      socket.emit('app:error', { message: 'Your message could not be saved.' });
+      return;
+    }
+    if (supabaseEnabled) state.chat.push(item);
+    item.user = { email: user.email, name: user.name };
+    if (!item.text && !item.url) return;
+    io.emit('chat:msg', item);
+    const recipient = Object.keys(state.profiles).find(memberEmail => memberEmail !== user.email && !isLegacyPlaceholder(memberEmail));
+    if (recipient) {
+      const body = item.text || (type === 'image' ? 'Sent a photo' : type === 'video' ? 'Sent a video' : type === 'audio' ? 'Sent a voice message' : 'New message');
+      addNotification(recipient, user, 'message', body).catch(error => {
+        console.error('DuoPrivate notification save failed:', error.message);
+      });
+    }
+  });
+
+  socket.on('call:start', async call => {
+    const user = socket.data.user;
+    if (!user || !['voice_call', 'video_call'].includes(call?.kind)) return;
+    const recipient = Object.keys(state.profiles).find(memberEmail => memberEmail !== user.email && !isLegacyPlaceholder(memberEmail));
+    if (recipient) {
+      const label = call.kind === 'voice_call' ? 'voice call' : 'video call';
+      const body = online.get(recipient)?.size
+        ? `${user.name} is calling you`
+        : `Missed ${label} from ${user.name}`;
+      try {
+        await addNotification(recipient, user, call.kind, body);
+      } catch (error) {
+        console.error('DuoPrivate call notification save failed:', error.message);
+        socket.emit('app:error', { message: 'The call alert could not be saved.' });
+      }
+    }
+  });
+
+  socket.on('notifications:read', async () => {
+    const userEmail = socket.data.user.email;
+    if (supabaseEnabled) {
+      try {
+        const filter = new URLSearchParams({ recipient_email: `eq.${userEmail}`, read_at: 'is.null' });
+        await supabaseRequest(`duo_notifications?${filter}`, {
+          method: 'PATCH',
+          body: { read_at: new Date().toISOString() }
+        });
+      } catch (error) {
+        console.error('DuoPrivate notification update failed:', error.message);
+        socket.emit('app:error', { message: 'Notifications could not be marked as read.' });
+      }
+      return;
+    }
+    let changed = false;
+    for (const item of state.notifications) {
+      if (item.recipientEmail === userEmail && !item.readAt) {
+        item.readAt = Date.now();
+        changed = true;
+      }
+    }
+    if (changed) persistState();
+  });
+
+  socket.on('watch:load', async watch => {
+    if (!socket.data.user || !watch || typeof watch.url !== 'string' || !['youtube', 'video', 'screen'].includes(watch.type)) return;
+    state.watch = { ...watch, time: 0, playing: false, updatedAt: Date.now() };
+    try {
+      if (supabaseEnabled) {
+        await supabaseRequest('duo_watch_state?on_conflict=id', {
+          method: 'POST',
+          body: { id: 1, media_url: watch.url, media_type: watch.type, position_seconds: 0, is_playing: false, updated_by: socket.data.user.email, updated_at: new Date().toISOString() },
+          prefer: 'resolution=merge-duplicates,return=minimal'
+        });
+      } else {
+        persistState();
+      }
+      io.emit('watch:load', state.watch);
+    } catch (error) {
+      console.error('DuoPrivate watch state save failed:', error.message);
+      socket.emit('app:error', { message: 'Watch Together could not be saved.' });
+    }
+  });
+
+  socket.on('watch:sync', async watch => {
+    if (!socket.data.user || !watch || !Number.isFinite(Number(watch.time))) return;
+    state.watch = { ...state.watch, ...watch, updatedAt: Date.now() };
+    if (supabaseEnabled) {
+      try {
+        await supabaseRequest('duo_watch_state?on_conflict=id', {
+          method: 'POST',
+          body: {
+            id: 1,
+            media_url: state.watch.url || '',
+            media_type: state.watch.type || 'youtube',
+            position_seconds: Number(state.watch.time) || 0,
+            is_playing: Boolean(state.watch.playing),
+            updated_by: socket.data.user.email,
+            updated_at: new Date().toISOString()
+          },
+          prefer: 'resolution=merge-duplicates,return=minimal'
+        });
+      } catch (error) {
+        console.error('DuoPrivate watch sync save failed:', error.message);
+        socket.emit('app:error', { message: 'Watch progress could not be saved.' });
+        return;
+      }
+    } else {
+      persistState();
+    }
+    socket.broadcast.emit('watch:sync', state.watch);
+  });
+
+  socket.on('watch:comment', async comment => {
+    const user = socket.data.user;
+    if (!user || !comment || typeof comment.text !== 'string' || !comment.text.trim()) return;
+    let item = {
+      id: crypto.randomUUID(),
+      text: comment.text.trim().slice(0, 2000),
+      videoTime: Math.max(0, Number(comment.videoTime) || 0),
+      user: { ...user },
+      at: Date.now()
+    };
+    if (supabaseEnabled) {
+      try {
+        const query = new URLSearchParams({ select: 'id,created_at' });
+        const rows = await supabaseRequest(`duo_watch_comments?${query}`, {
+          method: 'POST',
+          body: { sender_email: user.email, body: item.text, video_seconds: item.videoTime },
+          prefer: 'return=representation'
+        });
+        if (!rows[0]) throw new Error('Supabase did not return the saved comment.');
+        item.id = rows[0].id;
+        item.at = Date.parse(rows[0].created_at);
+      } catch (error) {
+        console.error('DuoPrivate watch comment save failed:', error.message);
+        socket.emit('app:error', { message: 'Your watch comment could not be saved.' });
+        return;
+      }
+    } else {
+      state.comments.push(item);
+      persistState();
+    }
+    if (supabaseEnabled) state.comments.push(item);
+    io.emit('watch:comment', item);
+  });
+
+  socket.on('disconnect', () => {
+    const email = socket.data.user?.email;
+    if (!email || !online.has(email)) return;
+    online.get(email).delete(socket.id);
+    if (online.get(email).size === 0) {
+      online.delete(email);
+      state.profiles[email] = { ...state.profiles[email], lastSeen: Date.now() };
+      if (supabaseEnabled) {
+        const filter = new URLSearchParams({ email: `eq.${email}` });
+        supabaseRequest(`duo_profiles?${filter}`, {
+          method: 'PATCH',
+          body: { last_seen_at: new Date().toISOString() }
+        }).catch(error => console.error('DuoPrivate last-seen update failed:', error.message));
+      } else {
+        persistState();
+      }
+    }
+    publishPresence();
+  });
+});
+
+async function startServer() {
+  if (supabaseEnabled) await refreshCloudProfiles();
+  const port = process.env.PORT || process.env.DUO_PORT || 8090;
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`DuoPrivate on ${port}`);
+    if (accessCode.length < 8) console.warn('Set DUO_ACCESS_CODE (at least 8 characters) before allowing sign-in.');
+    if (!supabaseEnabled) console.warn('Supabase is not configured; data is currently stored on this server only.');
+    if (!allowedOrigins.length) console.warn('Set DUO_ALLOWED_ORIGINS to the Vercel app origin for cross-origin access.');
+  });
+}
+
+startServer().catch(error => {
+  console.error('DuoPrivate startup failed:', error.message);
+  process.exitCode = 1;
+});
