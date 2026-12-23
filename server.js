@@ -253,9 +253,9 @@ function getSessionUser(token) {
   if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return null;
   try {
     const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    const profile = state.profiles[session.email];
-    if (!profile || session.expiresAt <= Date.now()) return null;
-    return { email: session.email, name: profile.name };
+    const member = duoMembers.find(item => item.email === session.email);
+    if (!member || session.expiresAt <= Date.now()) return null;
+    return { email: session.email, name: state.profiles[session.email]?.name || member.name };
   } catch {
     return null;
   }
