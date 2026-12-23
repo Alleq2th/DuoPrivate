@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#111b21" />
+<title>DuoPrivate</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="loginView" class="screen center">
+  <div class="card">
+    <div class="logo">💜</div>
+    <h1>DuoPrivate</h1>
+    <p class="muted">Private space for just the two of us.</p>
+    <input id="emailInput" type="email" autocomplete="email" placeholder="Your email" />
+    <input id="nameInput" type="text" autocomplete="name" maxlength="60" placeholder="Choose your display name" />
+    <input id="accessCodeInput" type="password" autocomplete="current-password" placeholder="Shared private code" />
+    <p class="muted small">No email links. Use the private code shared between you both.</p>
+    <button id="loginBtn" class="primary">Enter DuoPrivate</button>
+    <p id="loginError" class="error"></p>
+  </div>
+</div>
+
+<div id="homeView" class="screen hidden">
+  <header class="topbar">
+    <div>
+      <div class="title">DuoPrivate</div>
+      <div id="statusText" class="muted small">Only for us ❤️</div>
+    </div>
+    <div class="topbarActions">
+      <button id="notificationsButton" class="badge notificationButton" type="button" aria-label="Notifications">
+        🔔<span id="notificationBadge" class="notificationBadge hidden">0</span>
+      </button>
+      <button id="editProfile" class="badge profileEditBtn" type="button">My profile</button>
+    </div>
+  </header>
+
+  <main class="home">
+    <div class="homeSectionTitle">Chats <span>1 private chat</span></div>
+    <button class="contactCard" id="openPerson" type="button" aria-label="Open partner profile">
+      <div id="partnerAvatar" class="avatar">👩‍❤️‍👨</div>
+      <div class="contactInfo">
+        <h2 id="contactName">Her</h2>
+        <p id="contactPreview" class="contactPreview">Tap to open your chat and call options</p>
+      </div>
+      <div class="contactMeta">
+        <span id="partnerStatus" class="muted small">Private contact</span>
+        <span class="contactCallIcon" aria-hidden="true">›</span>
+      </div>
+    </button>
+  </main>
+</div>
+
+<div id="notificationView" class="screen hidden">
+  <header class="topbar">
+    <button id="closeNotifications" class="ghost">← Back</button>
+    <div class="title">Notifications</div>
+    <span></span>
+  </header>
+  <div class="notificationSettings">
+    <span>Get alerts while DuoPrivate is open</span>
+    <button id="enableNotifications" class="ghost" type="button">Enable</button>
+  </div>
+  <div id="notificationsList" class="notificationsList"></div>
+</div>
+
+<div id="personView" class="screen hidden">
+  <header class="topbar">
+    <button id="closePerson" class="ghost">← Back</button>
+    <div class="title">Contact</div>
+    <span></span>
+  </header>
+  <main class="personProfile">
+    <div id="personAvatar" class="avatar profileAvatar">👩‍❤️‍👨</div>
+    <h1 id="personName">Her</h1>
+    <p id="personStatus" class="muted">Offline</p>
+    <div class="personActions">
+      <button id="personVoice" class="actionBtn">📞<span>Voice call</span></button>
+      <button id="personVideo" class="actionBtn">🎥<span>Video call</span></button>
+      <button id="personMessage" class="actionBtn">💬<span>Message</span></button>
+      <button id="personWatch" class="actionBtn">▶️<span>Watch together</span></button>
+    </div>
+  </main>
+</div>
+
+<div id="profileView" class="screen hidden center">
+  <div class="card profileCard">
+    <button id="closeProfile" class="ghost profileBack">← Back</button>
+    <h2>Your profile</h2>
+    <div id="myAvatarPreview" class="avatar profileAvatar">🙂</div>
+    <label class="profilePhotoButton" for="profilePhoto">Change profile photo</label>
+    <input id="profilePhoto" type="file" accept="image/*" capture="user" hidden />
+    <label class="fieldLabel" for="profileName">Display name</label>
+    <input id="profileName" maxlength="60" placeholder="Your name" />
+    <p id="profileError" class="error"></p>
+    <button id="saveProfile" class="primary">Save profile</button>
+  </div>
+</div>
+
+<div id="chatView" class="screen hidden chatScreen">
+  <header class="chatHeader">
+    <button id="closeChat" class="ghost">←</button>
+    <div id="chatAvatar" class="avatar chatHeaderAvatar">👩‍❤️‍👨</div>
+    <div class="chatHeaderInfo">
+      <div id="chatName" class="title">Private Chat</div>
+      <div id="chatPresence" class="muted small">Only the two of us</div>
+    </div>
+    <div class="chatHeaderActions">
+      <button id="chatVoiceCall" class="iconBtn" type="button" aria-label="Voice call">📞</button>
+      <button id="chatVideoCall" class="iconBtn" type="button" aria-label="Video call">🎥</button>
+    </div>
+  </header>
+  <div id="chatMessages" class="chatMessages"></div>
+  <div class="chatComposer">
+    <button id="chatImageBtn" class="iconBtn" title="Photo">📷</button>
+    <button id="chatVideoBtn" class="iconBtn" title="Video">🎬</button>
+    <button id="chatMicBtn" class="iconBtn" title="Voice note">🎤</button>
+    <input id="chatInput" placeholder="Message..." />
+    <button id="chatSendBtn" class="primary">Send</button>
+  </div>
+  <input id="chatImage" type="file" accept="image/*" hidden />
+  <input id="chatVideo" type="file" accept="video/*" hidden />
+</div>
+
+<div id="callView" class="screen hidden fullscreen">
+  <div class="callHeader">
+    <button id="closeCall" class="ghost">← Back</button>
+    <span>Private Call</span>
+  </div>
+  <iframe id="callFrame" allow="camera; microphone; display-capture; autoplay; clipboard-write"></iframe>
+</div>
+
+<div id="watchView" class="screen hidden">
+  <header class="topbar">
+    <button id="closeWatch" class="ghost">←</button>
+    <div class="title">Watch Together</div>
+    <button id="startCallFromWatch" class="ghost">📞 Call</button>
+  </header>
+
+  <div class="watchControls">
+    <select id="watchType">
+      <option value="youtube">YouTube</option>
+      <option value="video">Direct Video / Other</option>
+      <option value="screen">Netflix / TikTok / Instagram (via Screen Share)</option>
+    </select>
+    <input id="watchUrl" placeholder="Paste YouTube or video URL..." />
+    <button id="loadWatchBtn" class="primary">Load</button>
+  </div>
+
+  <div class="playerWrap">
+    <div id="playerBox" class="playerBox">
+      <p class="muted">Paste a YouTube link above and press Load.<br/>For Netflix/TikTok/Instagram, tap Screen Share and play it on one device while talking here.</p>
+    </div>
+  </div>
+
+  <div class="syncBar">
+    <button id="syncPlayPause">▶️ Play/Pause</button>
+    <span id="syncTime" class="muted small">00:00</span>
+    <button id="syncSendTime">🔄 Sync Now</button>
+    <button id="toggleComments">💬 Comments (<span id="commentCount">0</span>)</button>
+  </div>
+
+  <div id="commentsDrawer" class="commentsDrawer">
+    <div class="commentsTitle">Live Movie Comments</div>
+    <div id="commentsList" class="commentsList"></div>
+    <div class="commentInputRow">
+      <input id="commentInput" placeholder="How do you feel right now about this scene?" />
+      <button id="sendCommentBtn" class="primary">Send</button>
+    </div>
+  </div>
+</div>
+
+<div id="activityToast" class="activityToast hidden">
+  <span id="activityToastText"></span>
+  <button id="activityToastAction" type="button">Open</button>
+  <button id="activityToastClose" class="ghost" type="button" aria-label="Dismiss">×</button>
+</div>
+
+<script src="runtime-config.js"></script>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
