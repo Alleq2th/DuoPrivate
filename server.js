@@ -22,7 +22,11 @@ const upDir = path.join(__dirname, 'uploads');
 const dataFile = process.env.DUO_DATA_FILE
   ? path.resolve(process.env.DUO_DATA_FILE)
   : path.join(__dirname, 'data.json');
-const accessCode = process.env.DUO_ACCESS_CODE || '';
+const sessionSecret = process.env.DUO_SESSION_SECRET || '';
+const duoMembers = [
+  { email: String(process.env.DUO_MEMBER_1_EMAIL || '').trim().toLowerCase(), name: String(process.env.DUO_MEMBER_1_NAME || '').trim() },
+  { email: String(process.env.DUO_MEMBER_2_EMAIL || '').trim().toLowerCase(), name: String(process.env.DUO_MEMBER_2_NAME || '').trim() }
+].filter(member => member.email && member.name);
 const supabaseUrl = String(process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabaseEnabled = Boolean(supabaseUrl && supabaseServiceKey);
@@ -229,15 +233,15 @@ function createSessionToken(user) {
     email: user.email,
     expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000
   })).toString('base64url');
-  const signature = crypto.createHmac('sha256', accessCode).update(payload).digest('base64url');
+  const signature = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url');
   return `${payload}.${signature}`;
 }
 
 function getSessionUser(token) {
-  if (!accessCode || typeof token !== 'string') return null;
+  if (sessionSecret.length < 32 || typeof token !== 'string') return null;
   const [payload, signature] = token.split('.');
   if (!payload || !signature) return null;
-  const expected = crypto.createHmac('sha256', accessCode).update(payload).digest();
+  const expected = crypto.createHmac('sha256', sessionSecret).update(payload).digest();
   let actual;
   try {
     actual = Buffer.from(signature, 'base64url');
@@ -269,59 +273,37 @@ function requireAuth(req, res, next) {
 app.post('/api/login', async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const name = String(req.body.name || '').trim().slice(0, 60);
-  const submittedCode = String(req.body.accessCode || '');
-  if (accessCode.length < 8) {
-    return res.status(503).json({ error: 'The private code needs to be set up with at least 8 characters.' });
+  if (!email || !name) return res.status(400).json({ error: 'Enter your registered email and username.' });
+  if (duoMembers.length !== 2 || new Set(duoMembers.map(member => member.email)).size !== 2 || sessionSecret.length < 32) {
+    return res.status(503).json({ error: 'DuoPrivate account settings are not finished yet. Please try again shortly.' });
   }
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ error: 'Enter a valid email address.' });
-  }
-  if (isLegacyPlaceholder(email)) {
-    return res.status(400).json({ error: 'Use your own email address, not a demo account.' });
-  }
-  const submittedBuffer = Buffer.from(submittedCode);
-  const expectedBuffer = Buffer.from(accessCode);
-  if (submittedBuffer.length !== expectedBuffer.length ||
-      !crypto.timingSafeEqual(submittedBuffer, expectedBuffer)) {
-    return res.status(401).json({ error: 'That private code is not correct.' });
-  }
+  const member = duoMembers.find(item => item.email === email && item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+  if (!member) return res.status(401).json({ error: 'That email and username combination is not registered for this private space.' });
   try {
     if (supabaseEnabled) await refreshCloudProfiles();
     let profile = state.profiles[email];
-    if (profile && name && name.trim().toLocaleLowerCase() !== profile.name.trim().toLocaleLowerCase()) {
-      return res.status(401).json({ error: 'That email is already registered with a different display name.' });
-    }
     if (!profile) {
-      const memberCount = Object.keys(state.profiles).filter(memberEmail => !isLegacyPlaceholder(memberEmail)).length;
-      if (memberCount >= 2) {
-        return res.status(403).json({ error: 'This private space already has its two accounts.' });
-      }
-      if (!name) return res.status(400).json({ error: 'Choose the name you want people to see.' });
-      if (findNameOwner(name)) {
-        return res.status(409).json({ error: 'That display name is already in use. Choose a different one.' });
-      }
-      profile = { name, avatar: '', lastSeen: null };
+      profile = { name: member.name, avatar: '', lastSeen: null };
+      if (supabaseEnabled) await supabaseRequest('duo_profiles', { method: 'POST', body: { email, display_name: member.name }, prefer: 'return=minimal' });
+      state.profiles[email] = profile;
+      if (!supabaseEnabled) persistState();
+    } else if (profile.name !== member.name) {
+      profile = { ...profile, name: member.name };
       if (supabaseEnabled) {
-        await supabaseRequest('duo_profiles', {
-          method: 'POST',
-          body: { email, display_name: name },
-          prefer: 'return=minimal'
-        });
+        const filter = new URLSearchParams({ email: 'eq.' + email });
+        await supabaseRequest('duo_profiles?' + filter, { method: 'PATCH', body: { display_name: member.name } });
       }
       state.profiles[email] = profile;
       if (!supabaseEnabled) persistState();
     }
-    const user = { email, name: profile.name || name, avatar: profile.avatar || '' };
+    const user = { email, name: member.name, avatar: profile.avatar || '' };
     const token = createSessionToken(user);
     const secure = req.secure || req.get('x-forwarded-proto') === 'https';
-    res.setHeader('Set-Cookie', `duo_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${secure ? '; Secure' : ''}`);
+    res.setHeader('Set-Cookie', 'duo_session=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000' + (secure ? '; Secure' : ''));
     res.json({ ok: true, user, token });
   } catch (error) {
     console.error('DuoPrivate login storage failed:', error.message);
-    if (error.status === 409) {
-      return res.status(409).json({ error: 'That display name is already in use. Choose a different one.' });
-    }
-    res.status(503).json({ error: 'Could not load your profile. Try again shortly.' });
+    res.status(503).json({ error: 'Could not load your profile. Check the database connection and try again.' });
   }
 });
 
@@ -646,7 +628,7 @@ async function startServer() {
   const port = process.env.PORT || process.env.DUO_PORT || 8090;
   server.listen(port, '0.0.0.0', () => {
     console.log(`DuoPrivate on ${port}`);
-    if (accessCode.length < 8) console.warn('Set DUO_ACCESS_CODE (at least 8 characters) before allowing sign-in.');
+    if (duoMembers.length !== 2 || sessionSecret.length < 32) console.warn('Configure both DuoPrivate member email/name pairs and DUO_SESSION_SECRET.');
     if (!supabaseEnabled) console.warn('Supabase is not configured; data is currently stored on this server only.');
     if (!allowedOrigins.length) console.warn('Set DUO_ALLOWED_ORIGINS to the Vercel app origin for cross-origin access.');
   });
