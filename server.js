@@ -339,7 +339,7 @@ app.post('/api/login', async (req, res) => {
 
 app.post('/api/upload', requireAuth, async (req, res) => {
   const dataUrl = String(req.body.dataUrl || '');
-  const match = dataUrl.match(/^data:([^,]+);base64,([\\s\\S]+)$/);
+  const match = dataUrl.match(/^data:([^,]+);base64,([\s\S]+)$/);
   if (!match) return res.status(400).json({ error: 'Bad file.' });
   const buffer = Buffer.from(match[2], 'base64');
   const fileName = String(req.body.fileName || 'upload.bin').slice(0, 180);
