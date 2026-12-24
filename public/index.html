@@ -103,7 +103,7 @@
     <h2>Your profile</h2>
     <div id="myAvatarPreview" class="avatar profileAvatar">DP</div>
     <label class="profilePhotoButton" for="profilePhoto">Change profile photo</label>
-    <input id="profilePhoto" type="file" accept="image/*" capture="user" hidden />
+    <input id="profilePhoto" type="file" accept="image/*,.heic,.heif" hidden />
     <label class="fieldLabel" for="profileName">Display name</label>
     <input id="profileName" maxlength="60" placeholder="Your name" />
     <p id="profileError" class="error"></p>
@@ -125,6 +125,7 @@
     </div>
   </header>
   <div id="chatMessages" class="chatMessages"></div>
+  <div id="replyPreview" class="replyPreview hidden"><div><b id="replyPreviewSender">Replying</b><span id="replyPreviewText"></span></div><button id="cancelReply" type="button" aria-label="Cancel reply">×</button></div>
   <div id="voiceRecorderPanel" class="voiceRecorderPanel hidden"><span id="recordingDot" class="recordingDot"></span><span id="recordingTime">00:00</span><span id="recordingState">Recording voice note</span><button id="pauseRecording" type="button">Pause</button><button id="deleteRecording" type="button">Delete</button><button id="sendRecording" type="button" class="primary">Send</button></div>
   <div class="chatComposer"><button id="chatImageBtn" class="iconBtn" title="Photo" aria-label="Photo">＋</button><button id="chatVideoBtn" class="iconBtn" title="Video" aria-label="Video">▣</button><button id="chatMicBtn" class="iconBtn" title="Voice note" aria-label="Voice note">◉</button><input id="chatInput" placeholder="Message" /><button id="chatSendBtn" class="primary">Send</button></div>
   <label class="viewOnceToggle"><input id="viewOnceToggle" type="checkbox" /> View once for next photo</label>
