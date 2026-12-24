@@ -10,7 +10,7 @@
 <body>
 <div id="loginView" class="screen center">
   <div class="card">
-    <div class="logo">💜</div>
+    <div class="logo brandMark">DP</div>
     <h1>DuoPrivate</h1>
     <p class="muted">Private space for just the two of us.</p>
     <input id="emailInput" type="email" autocomplete="email" placeholder="Your email" />
@@ -25,31 +25,45 @@
   <header class="topbar">
     <div>
       <div class="title">DuoPrivate</div>
-      <div id="statusText" class="muted small">Only for us ❤️</div>
+      <div id="statusText" class="muted small">Your private space</div>
     </div>
     <div class="topbarActions">
       <button id="notificationsButton" class="badge notificationButton" type="button" aria-label="Notifications">
-        🔔<span id="notificationBadge" class="notificationBadge hidden">0</span>
+        <span class="navGlyph">●</span><span id="notificationBadge" class="notificationBadge hidden">0</span>
       </button>
       <button id="editProfile" class="badge profileEditBtn" type="button">My profile</button>
     </div>
   </header>
 
   <main class="home">
-    <div class="homeSectionTitle">Chats <span>1 private chat</span></div>
+    <div class="homeSectionTitle">Chats <span>Private conversation</span></div>
     <button class="contactCard" id="openPerson" type="button" aria-label="Open partner profile">
-      <div id="partnerAvatar" class="avatar">👩‍❤️‍👨</div>
+      <div id="partnerAvatar" class="avatar">DP</div>
       <div class="contactInfo">
         <h2 id="contactName">Her</h2>
-        <p id="contactPreview" class="contactPreview">Tap to open your chat and call options</p>
+        <p id="contactPreview" class="contactPreview">Your private conversation</p>
       </div>
       <div class="contactMeta">
-        <span id="partnerStatus" class="muted small">Private contact</span>
+        <span id="partnerStatus" class="muted small">Offline</span>
         <span class="contactCallIcon" aria-hidden="true">›</span>
       </div>
     </button>
   </main>
+  <nav class="bottomNav" aria-label="Main navigation">
+    <button class="navItem active" data-view="homeView"><span class="navGlyph">▤</span><small>Chats</small></button><button class="navItem" data-view="statusView"><span class="navGlyph">◉</span><small>Status</small></button><button class="navItem" data-view="callsView"><span class="navGlyph">⌕</span><small>Calls</small></button><button class="navItem" data-view="watchView"><span class="navGlyph">▷</span><small>Watch</small></button>
+  </nav>
 </div>
+<div id="statusView" class="screen hidden">
+  <header class="topbar"><div><div class="title">Status</div><div class="muted small">Share a moment with each other</div></div><button id="statusCreateBtn" class="badge" type="button">Add status</button></header>
+  <main class="statusPage"><label class="statusComposer" for="statusFile"><span class="statusAdd">+</span><span><b>My status</b><small>Share a photo or video · disappears after 24 hours</small></span></label><input id="statusFile" type="file" accept="image/*,video/*" hidden /><h2 class="sectionHeading">Recent updates</h2><div id="statusList" class="statusList"><p class="emptyState">No status updates yet.</p></div></main>
+  <nav class="bottomNav" aria-label="Main navigation"><button class="navItem" data-view="homeView"><span class="navGlyph">▤</span><small>Chats</small></button><button class="navItem active" data-view="statusView"><span class="navGlyph">◉</span><small>Status</small></button><button class="navItem" data-view="callsView"><span class="navGlyph">⌕</span><small>Calls</small></button><button class="navItem" data-view="watchView"><span class="navGlyph">▷</span><small>Watch</small></button></nav>
+</div>
+<div id="callsView" class="screen hidden">
+  <header class="topbar"><div><div class="title">Calls</div><div class="muted small">Voice and video calls</div></div></header>
+  <main class="callsPage"><button id="callsVoice" class="callAction"><span class="callActionIcon">☎</span><span><b>Voice call</b><small>Start a private voice call</small></span><span class="callArrow">›</span></button><button id="callsVideo" class="callAction"><span class="callActionIcon">▣</span><span><b>Video call</b><small>Start a private video call</small></span><span class="callArrow">›</span></button><p class="muted small">Calls are private to your DuoPrivate space.</p></main>
+  <nav class="bottomNav" aria-label="Main navigation"><button class="navItem" data-view="homeView"><span class="navGlyph">▤</span><small>Chats</small></button><button class="navItem" data-view="statusView"><span class="navGlyph">◉</span><small>Status</small></button><button class="navItem active" data-view="callsView"><span class="navGlyph">⌕</span><small>Calls</small></button><button class="navItem" data-view="watchView"><span class="navGlyph">▷</span><small>Watch</small></button></nav>
+</div>
+<div id="statusViewer" class="statusViewer hidden"><button id="closeStatusViewer" class="statusViewerClose" type="button">Close</button><div id="statusViewerMedia" class="statusViewerMedia"></div><div id="statusViewerCaption" class="statusViewerCaption"></div></div>
 
 <div id="notificationView" class="screen hidden">
   <header class="topbar">
@@ -71,14 +85,14 @@
     <span></span>
   </header>
   <main class="personProfile">
-    <div id="personAvatar" class="avatar profileAvatar">👩‍❤️‍👨</div>
+    <div id="personAvatar" class="avatar profileAvatar">DP</div>
     <h1 id="personName">Her</h1>
     <p id="personStatus" class="muted">Offline</p>
     <div class="personActions">
-      <button id="personVoice" class="actionBtn">📞<span>Voice call</span></button>
-      <button id="personVideo" class="actionBtn">🎥<span>Video call</span></button>
-      <button id="personMessage" class="actionBtn">💬<span>Message</span></button>
-      <button id="personWatch" class="actionBtn">▶️<span>Watch together</span></button>
+      <button id="personVoice" class="actionBtn"><span>☎</span><span>Voice call</span></button>
+      <button id="personVideo" class="actionBtn"><span>▣</span><span>Video call</span></button>
+      <button id="personMessage" class="actionBtn"><span>▤</span><span>Message</span></button>
+      <button id="personWatch" class="actionBtn"><span>▷</span><span>Watch together</span></button>
     </div>
   </main>
 </div>
@@ -87,7 +101,7 @@
   <div class="card profileCard">
     <button id="closeProfile" class="ghost profileBack">← Back</button>
     <h2>Your profile</h2>
-    <div id="myAvatarPreview" class="avatar profileAvatar">🙂</div>
+    <div id="myAvatarPreview" class="avatar profileAvatar">DP</div>
     <label class="profilePhotoButton" for="profilePhoto">Change profile photo</label>
     <input id="profilePhoto" type="file" accept="image/*" capture="user" hidden />
     <label class="fieldLabel" for="profileName">Display name</label>
@@ -100,24 +114,20 @@
 <div id="chatView" class="screen hidden chatScreen">
   <header class="chatHeader">
     <button id="closeChat" class="ghost">←</button>
-    <div id="chatAvatar" class="avatar chatHeaderAvatar">👩‍❤️‍👨</div>
+    <div id="chatAvatar" class="avatar chatHeaderAvatar">DP</div>
     <div class="chatHeaderInfo">
       <div id="chatName" class="title">Private Chat</div>
       <div id="chatPresence" class="muted small">Only the two of us</div>
     </div>
     <div class="chatHeaderActions">
-      <button id="chatVoiceCall" class="iconBtn" type="button" aria-label="Voice call">📞</button>
-      <button id="chatVideoCall" class="iconBtn" type="button" aria-label="Video call">🎥</button>
+      <button id="chatVoiceCall" class="iconBtn" type="button" aria-label="Voice call">☎</button>
+      <button id="chatVideoCall" class="iconBtn" type="button" aria-label="Video call">▣</button>
     </div>
   </header>
   <div id="chatMessages" class="chatMessages"></div>
-  <div class="chatComposer">
-    <button id="chatImageBtn" class="iconBtn" title="Photo">📷</button>
-    <button id="chatVideoBtn" class="iconBtn" title="Video">🎬</button>
-    <button id="chatMicBtn" class="iconBtn" title="Voice note">🎤</button>
-    <input id="chatInput" placeholder="Message..." />
-    <button id="chatSendBtn" class="primary">Send</button>
-  </div>
+  <div id="voiceRecorderPanel" class="voiceRecorderPanel hidden"><span id="recordingDot" class="recordingDot"></span><span id="recordingTime">00:00</span><span id="recordingState">Recording voice note</span><button id="pauseRecording" type="button">Pause</button><button id="deleteRecording" type="button">Delete</button><button id="sendRecording" type="button" class="primary">Send</button></div>
+  <div class="chatComposer"><button id="chatImageBtn" class="iconBtn" title="Photo" aria-label="Photo">＋</button><button id="chatVideoBtn" class="iconBtn" title="Video" aria-label="Video">▣</button><button id="chatMicBtn" class="iconBtn" title="Voice note" aria-label="Voice note">◉</button><input id="chatInput" placeholder="Message" /><button id="chatSendBtn" class="primary">Send</button></div>
+  <label class="viewOnceToggle"><input id="viewOnceToggle" type="checkbox" /> View once for next photo</label>
   <input id="chatImage" type="file" accept="image/*" hidden />
   <input id="chatVideo" type="file" accept="video/*" hidden />
 </div>
@@ -132,9 +142,9 @@
 
 <div id="watchView" class="screen hidden">
   <header class="topbar">
-    <button id="closeWatch" class="ghost">←</button>
+    <button id="closeWatch" class="ghost">Back</button>
     <div class="title">Watch Together</div>
-    <button id="startCallFromWatch" class="ghost">📞 Call</button>
+    <button id="startCallFromWatch" class="ghost">Call</button>
   </header>
 
   <div class="watchControls">
@@ -149,15 +159,15 @@
 
   <div class="playerWrap">
     <div id="playerBox" class="playerBox">
-      <p class="muted">Paste a YouTube link above and press Load.<br/>For Netflix/TikTok/Instagram, tap Screen Share and play it on one device while talking here.</p>
+      <p class="muted">Paste a YouTube link above and press Load. Use Screen Share during a call for other platforms.</p>
     </div>
   </div>
 
   <div class="syncBar">
-    <button id="syncPlayPause">▶️ Play/Pause</button>
+    <button id="syncPlayPause">Play/Pause</button>
     <span id="syncTime" class="muted small">00:00</span>
-    <button id="syncSendTime">🔄 Sync Now</button>
-    <button id="toggleComments">💬 Comments (<span id="commentCount">0</span>)</button>
+    <button id="syncSendTime">Sync Now</button>
+    <button id="toggleComments">Comments (<span id="commentCount">0</span>)</button>
   </div>
 
   <div id="commentsDrawer" class="commentsDrawer">
