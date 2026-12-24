@@ -151,11 +151,20 @@ function formatLastSeen(timestamp) {
 }
 
 function openCall(kind, notify = true) {
+  const configuredCallUrl = String(duoConfig.callUrl || '').trim();
+  if (!configuredCallUrl) {
+    alert('DuoPrivate calling is not configured yet. Add the MiroTalk service URL as MIROTALK_URL in Vercel Environment Variables, then redeploy.');
+    return;
+  }
+  let callUrl;
+  try {
+    callUrl = new URL(configuredCallUrl);
+    if (!['https:', 'http:'].includes(callUrl.protocol)) throw new Error('Invalid call service URL');
+  } catch {
+    alert('The MiroTalk call service URL is invalid. Check the MIROTALK_URL setting in Vercel.');
+    return;
+  }
   if (notify) socket.emit('call:start', {kind: kind === 'voice' ? 'voice_call' : 'video_call'});
-  const fallbackCallUrl = new URL(location.origin);
-  if (fallbackCallUrl.port === '8090') fallbackCallUrl.port = '8080';
-  else fallbackCallUrl.hostname = fallbackCallUrl.hostname.replace(/-8090(?=\.|$)/, '-8080');
-  const callUrl = new URL(duoConfig.callUrl || fallbackCallUrl.origin);
   callUrl.pathname = '/';
   callUrl.search = new URLSearchParams({
     room: 'duo-private-room',
