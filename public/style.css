@@ -224,3 +224,90 @@ button.primary:active { background: #008f72; }
 .activityToast span { flex: 1; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .activityToast button { width: auto; padding: 8px 10px; background: transparent; color: #00a884; }
 .activityToast button.ghost { font-size: 20px; }
+
+
+/* DuoPrivate interface refresh */
+:root{color-scheme:dark;--bg:#0b141a;--panel:#111d24;--panel2:#18262e;--line:#263740;--muted:#91a3ad;--accent:#21c58e;--text:#edf3f5}
+body{background:var(--bg);color:var(--text);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input,select{font-family:inherit}
+button{border-radius:12px;transition:background .15s,transform .15s}
+button:active{transform:scale(.98)}
+button.primary{background:var(--accent);color:#06271e;font-weight:700}
+.topbar{padding:18px 18px 14px;background:var(--panel);border-color:var(--line)}
+.title{font-size:20px;letter-spacing:-.3px}
+.home{padding:14px 0 90px}
+.homeSectionTitle{padding:14px 18px;color:var(--text);font-size:18px}
+.homeSectionTitle span{color:var(--muted)}
+.contactCard{padding:16px 18px;min-height:88px;background:transparent;border-bottom:1px solid var(--line)}
+.contactCard:active{background:var(--panel2)}
+.avatar{background:#20343c;color:#bde9d8;font-size:17px;font-weight:700;overflow:hidden}
+.contactCard .avatar{position:relative}
+.onlineStatus{color:var(--accent)!important}
+.bottomNav{position:fixed;z-index:20;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,1fr);padding:8px 8px max(8px,env(safe-area-inset-bottom));background:#101b21;border-top:1px solid var(--line)}
+.navItem{display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 4px;background:transparent;color:#83959e;border-radius:10px}
+.navItem .navGlyph{font-size:21px;line-height:22px}
+.navItem small{font-size:11px;font-weight:600}
+.navItem.active{color:var(--accent);background:#17332e}
+.statusPage,.callsPage{padding:16px 16px 100px;overflow:auto}
+.statusComposer{display:flex;align-items:center;gap:14px;padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:16px}
+.statusAdd{width:48px;height:48px;display:grid;place-items:center;border-radius:50%;background:#1c5948;color:#c6ffeb;font-size:28px}
+.statusComposer b,.statusComposer small,.statusItem b,.statusItem small,.callAction b,.callAction small{display:block}
+.statusComposer small,.statusItem small,.callAction small{margin-top:4px;color:var(--muted);font-size:12px}
+.sectionHeading{margin:26px 4px 12px;font-size:14px;color:var(--muted);font-weight:700}
+.statusList{display:flex;flex-direction:column;gap:8px}
+.statusItem,.callAction{display:flex;align-items:center;gap:14px;width:100%;padding:14px;background:var(--panel);border:1px solid var(--line);text-align:left;color:var(--text)}
+.statusThumb{width:48px;height:48px;border-radius:50%;object-fit:cover;background:var(--panel2);border:2px solid var(--accent)}
+.statusThumb.videoThumb{display:grid;place-items:center;color:var(--accent);font-size:20px}
+.emptyState{padding:20px;text-align:center;color:var(--muted);font-size:13px}
+.callAction{margin-bottom:10px}
+.callActionIcon{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:#173b32;color:var(--accent);font-size:21px}
+.callArrow{margin-left:auto;color:var(--muted);font-size:22px}
+.statusViewer{position:fixed;z-index:80;inset:0;background:#05090c;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:64px 14px 30px}
+.statusViewerClose{position:absolute;right:16px;top:18px;background:#1b2a31}
+.statusViewerMedia{width:min(100%,520px);height:min(72dvh,760px);display:flex;align-items:center;justify-content:center}
+.statusViewerMedia img,.statusViewerMedia video{max-width:100%;max-height:100%;border-radius:14px}
+.statusViewerCaption{max-width:520px;padding:16px;text-align:center}
+.chatScreen{background:#0b141a}
+.chatHeader{background:#111d24;border-color:var(--line);padding:10px 12px}
+.chatHeader .ghost{font-size:20px}
+.chatHeaderAvatar{background:#20343c}
+.chatMessages{padding:18px 14px 16px;background:#0b141a;background-image:radial-gradient(#1b2b32 0.7px,transparent .7px);background-size:22px 22px}
+.chatBubble{max-width:84%;padding:10px 12px 7px;border-radius:13px;font-size:14px;line-height:1.45;background:#1b2b32}
+.chatBubble.mine{background:#075e4c}
+.chatBubble.theirs{border-top-left-radius:4px}
+.chatBubble.mine{border-top-right-radius:4px}
+.chatName{font-size:10px;color:#c0d1d6}
+.chatTime{color:#b8c9c9}
+.chatComposer{gap:7px;padding:9px 10px 6px;background:#111d24;border-top:1px solid var(--line)}
+.chatComposer input{height:44px;padding:0 16px;background:#1c2a31;border:1px solid transparent;border-radius:24px}
+.chatComposer input:focus{border-color:#3d655b}
+.chatComposer .iconBtn{width:38px;height:42px;color:#b8c8cc;font-size:19px;background:transparent}
+.chatComposer .primary{height:42px;min-width:58px;border-radius:22px;padding:0 14px}
+.viewOnceToggle{display:flex;align-items:center;justify-content:flex-end;gap:7px;padding:2px 14px 8px;background:#111d24;color:var(--muted);font-size:11px}
+.viewOnceToggle input{width:15px;height:15px;margin:0;accent-color:var(--accent)}
+.voiceRecorderPanel{display:flex;align-items:center;gap:9px;padding:10px;background:#14242a;border-top:1px solid var(--line)}
+.voiceRecorderPanel button{padding:8px 10px;font-size:12px;background:#263a42}
+.voiceRecorderPanel button.primary{background:var(--accent)}
+#recordingState{flex:1;font-size:12px;color:#c8d5d9}
+#recordingTime{font-variant-numeric:tabular-nums;font-weight:700}
+.recordingDot{width:9px;height:9px;border-radius:50%;background:#ff5555;animation:recordPulse 1s infinite}
+@keyframes recordPulse{50%{opacity:.25}}
+.notificationButton{background:#1d2c33;color:#dce8e9}
+.notificationIcon{color:var(--accent)}
+.profileCard{background:var(--panel);border-color:var(--line)}
+.personProfile{padding-bottom:40px}
+.actionBtn{background:var(--panel);border-color:var(--line);color:var(--text)}
+.watchControls{background:var(--panel);padding:12px}
+.watchControls select,.watchControls input{background:#1c2a31;border-color:var(--line)}
+.syncBar{background:var(--panel);flex-wrap:wrap}
+.syncBar button{background:#1e3037}
+.commentsDrawer{background:var(--panel)}
+.commentItem{background:#1d3037}
+@media(max-width:480px){
+ .voiceRecorderPanel{gap:6px;padding:8px 6px}
+ .voiceRecorderPanel button{padding:8px 7px}
+ #recordingState{font-size:11px}
+ .chatComposer{gap:3px;padding-inline:5px}
+ .chatComposer .iconBtn{width:34px}
+ .chatComposer .primary{min-width:52px;padding-inline:10px}
+}
