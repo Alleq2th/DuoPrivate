@@ -322,7 +322,7 @@ function renderNotifications() {
         : 'Message';
     const body = escapeHtml(item.body || label);
     const time = new Date(item.at || Date.now()).toLocaleString([], {dateStyle:'short', timeStyle:'short'});
-    button.innerHTML = `<span class="notificationIcon">${item.kind.includes('call') ? '☎' : '▤'}</span><span class="notificationCopy"><b>${sender}</b><span>${body}</span><small>${label} · ${time}</small></span>`;
+    button.innerHTML = `<span class="notificationIcon">${item.kind.includes('call') ? 'Call' : '▤'}</span><span class="notificationCopy"><b>${sender}</b><span>${body}</span><small>${label} · ${time}</small></span>`;
     button.onclick = () => {
       show('homeView');
       if (item.kind === 'voice_call' || item.kind === 'video_call') {
