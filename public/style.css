@@ -311,3 +311,5 @@ button.primary{background:var(--accent);color:#06271e;font-weight:700}
  .chatComposer .iconBtn{width:34px}
  .chatComposer .primary{min-width:52px;padding-inline:10px}
 }
+
+.replyPreview{display:flex;align-items:center;gap:10px;padding:9px 14px;background:#17272d;border-left:3px solid #21c58e}.replyPreview>div{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}.replyPreview b{font-size:11px;color:#21c58e}.replyPreview span{font-size:13px;color:#d5e1e4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.replyPreview button{width:30px;height:30px;padding:0;background:transparent;font-size:22px;color:#aebac1}.replyQuote{display:flex;flex-direction:column;gap:2px;margin:0 0 7px;padding:6px 8px;border-left:3px solid #21c58e;border-radius:5px;background:rgb(0 0 0 / 16%);font-size:11px}.replyQuote b{color:#8fe5c8}.replyQuote span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d4e0e3}.messageEditButton{display:block;margin:5px 0 0 auto;padding:3px 7px;background:transparent;color:#b8d8ce;font-size:10px;font-weight:500}.chatBubble{touch-action:pan-y}
