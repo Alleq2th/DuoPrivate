@@ -235,7 +235,8 @@ function addChatMessage(m) {
   const row = document.createElement('div');
   row.className = `chatBubble ${mine ? 'mine' : 'theirs'}`;
   const name = escapeHtml(m.user?.name || 'Private');
-  if (m.type === 'image' && m.url && m.viewOnce && !mine) row.innerHTML = `<span class="chatName">${name}</span><button class="viewOnceOpen" type="button">Open photo once</button>`;
+  if (m.type === 'image' && m.url && m.viewOnce && !mine && m.viewedBy?.includes(me?.email)) row.innerHTML = `<span class="chatName">${name}</span><span class="viewOnceSent">Photo already viewed</span>`;
+  else if (m.type === 'image' && m.url && m.viewOnce && !mine) row.innerHTML = `<span class="chatName">${name}</span><button class="viewOnceOpen" type="button">Open photo once</button>`;
   else if (m.type === 'image' && m.url && m.viewOnce && mine) row.innerHTML = `<span class="chatName">${name}</span><span class="viewOnceSent">View-once photo sent</span>`;
   else if (m.type === 'image' && m.url) row.innerHTML = `<span class="chatName">${name}</span><img alt="Photo">`;
   else if (m.type === 'video' && m.url) row.innerHTML = `<span class="chatName">${name}</span><video controls playsinline></video>`;
@@ -383,6 +384,8 @@ async function sendFile(file, type) {
     const viewOnce = type === 'image' && $('viewOnceToggle')?.checked;
     if (type === 'image' && $('viewOnceToggle')) $('viewOnceToggle').checked = false;
     socket.emit('chat:msg', {type, url:uploaded.url, fileName:uploaded.fileName, viewOnce});
+  } else if (type === 'audio') {
+    socket.emit('chat:msg', {type, url:uploaded.url, fileName:uploaded.fileName});
   }
   return uploaded;
 }
