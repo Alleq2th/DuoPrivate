@@ -47,7 +47,12 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '160mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/uploads', requireAuth, express.static(upDir));
+app.use('/uploads', requireAuth, (req, res, next) => {
+  const requestedPath = '/uploads/' + String(req.path || '').replace(/^\\/+/, '');
+  const oneTimeMessage = (state.chat || []).find(item => item.url === requestedPath && item.viewOnce);
+  if (oneTimeMessage?.viewedBy?.includes(req.user.email)) return res.status(410).json({ error: 'This view-once photo has expired.' });
+  next();
+}, express.static(upDir));
 app.get('/healthz', (_req, res) => res.status(200).json({ ok: true }));
 
 function emptyState() {
