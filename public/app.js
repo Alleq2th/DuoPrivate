@@ -19,6 +19,7 @@ let voiceChunks = [];
 let recordingTimer = null;
 let recordingSeconds = 0;
 let discardRecording = false;
+let replyToMessage = null;
 
 function apiUrl(path) {
   return new URL(path, duoServerUrl || location.origin).toString();
@@ -231,70 +232,30 @@ $('statusFile').onchange = async event => { const file=event.target.files[0]; if
 $('closeStatusViewer').onclick = () => show('statusView');
 
 function addChatMessage(m) {
-  const mine = me && m.user?.email === me.email;
-  const row = document.createElement('div');
-  row.className = `chatBubble ${mine ? 'mine' : 'theirs'}`;
-  const name = escapeHtml(m.user?.name || 'Private');
-  if (m.type === 'image' && m.url && m.viewOnce && !mine && m.viewedBy?.includes(me?.email)) row.innerHTML = `<span class="chatName">${name}</span><span class="viewOnceSent">Photo already viewed</span>`;
-  else if (m.type === 'image' && m.url && m.viewOnce && !mine) row.innerHTML = `<span class="chatName">${name}</span><button class="viewOnceOpen" type="button">Open photo once</button>`;
-  else if (m.type === 'image' && m.url && m.viewOnce && mine) row.innerHTML = `<span class="chatName">${name}</span><span class="viewOnceSent">View-once photo sent</span>`;
-  else if (m.type === 'image' && m.url) row.innerHTML = `<span class="chatName">${name}</span><img alt="Photo">`;
-  else if (m.type === 'video' && m.url) row.innerHTML = `<span class="chatName">${name}</span><video controls playsinline></video>`;
-  else if (m.type === 'audio' && m.url) row.innerHTML = `<span class="chatName">${name}</span><audio controls></audio>`;
-  else row.innerHTML = `<span class="chatName">${name}</span>${escapeHtml(m.text || '')}`;
-  if (m.url && m.viewOnce && !mine) {
-    const openOnce=row.querySelector('.viewOnceOpen');
-    openOnce.onclick=async()=>{openOnce.disabled=true;try{const img=document.createElement('img');img.alt='View-once photo';openOnce.replaceWith(img);await loadProtectedMedia(img,m.url);img.onclick=()=>{img.remove();const note=document.createElement('span');note.className='viewOnceSent';note.textContent='Photo viewed';row.insertBefore(note,row.querySelector('.chatTime'));};setTimeout(()=>{if(img.isConnected){img.remove();const note=document.createElement('span');note.className='viewOnceSent';note.textContent='Photo expired';row.insertBefore(note,row.querySelector('.chatTime'));}},10000);fetch(apiUrl(`/api/messages/${encodeURIComponent(m.id)}/view-once`),{method:'POST',headers:{Authorization:`Bearer ${authToken}`}}).catch(()=>{});}catch(error){openOnce.disabled=false;alert(error.message);}};
-  }
-  if (m.url && !(m.viewOnce && !mine)) {
-    const mediaElement = row.querySelector('img, video, audio');
-    if (mediaElement) {
-      loadProtectedMedia(mediaElement, m.url).catch(error => {
-        console.error('DuoPrivate message media load failed:', error);
-        mediaElement.replaceWith(document.createTextNode('Media could not be loaded.'));
-      });
-    }
-    const save = document.createElement('a');
-    save.className = 'mediaDownload';
-    save.href = '#';
-    save.textContent = '⬇ Download / Save';
-    save.onclick = async event => {
-      event.preventDefault();
-      try {
-        const response = await fetch(apiUrl(m.url), {
-          headers: { Authorization: `Bearer ${authToken}` }
-        });
-        if (!response.ok) throw new Error(`Download failed (${response.status}).`);
-        const objectUrl = URL.createObjectURL(await response.blob());
-        const link = document.createElement('a');
-        link.href = objectUrl;
-        link.download = m.fileName || 'duoprivate-media';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      } catch (error) {
-        alert(error.message || 'Could not download this media.');
-      }
-    };
-    if (!m.viewOnce) row.appendChild(save);
-  }
-  const sentAt = document.createElement('span');
-  sentAt.className = 'chatTime';
-  sentAt.textContent = m.at ? new Date(m.at).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '';
-  row.appendChild(sentAt);
-  $('chatMessages').appendChild(row);
-  $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
-  $('contactPreview').textContent = m.type === 'image' ? (m.viewOnce ? 'View-once photo' : 'Photo')
-    : m.type === 'video' ? 'Video'
-      : m.type === 'audio' ? 'Voice message'
-        : m.text || 'Message';
+ const mine=me&&m.user?.email===me.email,row=document.createElement('div');row.className=`chatBubble ${mine?'mine':'theirs'}`;row.dataset.messageId=m.id||'';
+ const name=document.createElement('span');name.className='chatName';name.textContent=m.user?.name||'Private';row.appendChild(name);
+ if(m.replyTo){const q=document.createElement('div');q.className='replyQuote';const who=document.createElement('b');who.textContent=m.replyTo.sender||'Reply';const what=document.createElement('span');what.textContent=m.replyTo.text||'Message';q.append(who,what);row.appendChild(q);}
+ const body=document.createElement('div');body.className='messageBody';
+ if(m.type==='image'&&m.url&&m.viewOnce&&!mine&&m.viewedBy?.includes(me?.email)){body.textContent='Photo already viewed';body.className+=' viewOnceSent';}
+ else if(m.type==='image'&&m.url&&m.viewOnce&&!mine){const open=document.createElement('button');open.type='button';open.className='viewOnceOpen';open.textContent='Open photo once';open.onclick=async()=>{open.disabled=true;try{const img=document.createElement('img');img.alt='View-once photo';open.replaceWith(img);await loadProtectedMedia(img,m.url);img.onclick=()=>body.textContent='Photo viewed';setTimeout(()=>{if(img.isConnected)body.textContent='Photo expired';},10000);fetch(apiUrl(`/api/messages/${encodeURIComponent(m.id)}/view-once`),{method:'POST',headers:{Authorization:`Bearer ${authToken}`}}).catch(()=>{});}catch(e){open.disabled=false;alert(e.message);}};body.appendChild(open);}
+ else if(m.type==='image'&&m.url&&m.viewOnce&&mine){body.textContent='View-once photo sent';body.className+=' viewOnceSent';}
+ else if(m.type==='image'&&m.url){const el=document.createElement('img');el.alt='Photo';body.appendChild(el);}
+ else if(m.type==='video'&&m.url){const el=document.createElement('video');el.controls=true;el.playsInline=true;body.appendChild(el);}
+ else if(m.type==='audio'&&m.url){const el=document.createElement('audio');el.controls=true;body.appendChild(el);}
+ else body.textContent=m.text||'';
+ row.appendChild(body);
+ if(m.url&&!(m.viewOnce&&!mine)){const media=body.querySelector('img,video,audio');if(media)loadProtectedMedia(media,m.url).catch(()=>media.replaceWith(document.createTextNode('Media could not be loaded.')));if(!m.viewOnce){const save=document.createElement('a');save.className='mediaDownload';save.href='#';save.textContent='Download / Save';save.onclick=async e=>{e.preventDefault();try{const r=await fetch(apiUrl(m.url),{headers:{Authorization:`Bearer ${authToken}`}});if(!r.ok)throw Error('Download failed');const u=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=u;a.download=m.fileName||'duoprivate-media';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}catch(e){alert(e.message);}};row.appendChild(save);}}
+ const time=document.createElement('span');time.className='chatTime';time.textContent=m.at?new Date(m.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';if(m.editedAt)time.textContent+=' · edited';row.appendChild(time);
+ if(mine&&m.type==='text'&&m.id&&Date.now()-Number(m.at||0)<=900000){const edit=document.createElement('button');edit.type='button';edit.className='messageEditButton';edit.textContent='Edit';edit.onclick=()=>{const v=prompt('Edit your message',m.text||'');if(v&&v.trim()&&v.trim()!==m.text)socket.emit('chat:edit',{id:m.id,text:v.trim()});};row.appendChild(edit);}
+ let p=null;row.addEventListener('pointerdown',e=>p={x:e.clientX,y:e.clientY});row.addEventListener('pointerup',e=>{if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p=null;if(dx>55&&Math.abs(dy)<45&&m.id)setReplyTo(m);});
+ $('chatMessages').appendChild(row);$('chatMessages').scrollTop=$('chatMessages').scrollHeight;$('contactPreview').textContent=m.type==='image'?(m.viewOnce?'View-once photo':'Photo'):m.type==='video'?'Video':m.type==='audio'?'Voice message':m.text||'Message';
 }
-
-function sendChatText() {
-  const text = $('chatInput').value.trim();
-  if (!text) return;
-  socket.emit('chat:msg', {type:'text', text});
-  $('chatInput').value = '';
-}
+function setReplyTo(m){replyToMessage={id:m.id,text:m.text||(m.type==='image'?'Photo':m.type==='video'?'Video':m.type==='audio'?'Voice message':'Message'),sender:m.user?.name||'Private'};$('replyPreviewText').textContent=replyToMessage.text;$('replyPreviewSender').textContent='Replying to '+replyToMessage.sender;$('replyPreview').classList.remove('hidden');$('chatInput').focus();}
+function clearReplyTo(){replyToMessage=null;$('replyPreview')?.classList.add('hidden');}
+$('cancelReply').onclick=clearReplyTo;
+function sendChatText(){const text=$('chatInput').value.trim();if(!text)return;socket.emit('chat:msg',{type:'text',text,replyTo:replyToMessage});$('chatInput').value='';clearReplyTo();}
+function updateEditedMessage(d){const row=[...document.querySelectorAll('.chatBubble')].find(x=>x.dataset.messageId===d.id);if(!row)return;const body=row.querySelector('.messageBody');if(body)body.textContent=d.text;const time=row.querySelector('.chatTime');if(time&&!time.textContent.includes('edited'))time.textContent+=' · edited';row.querySelector('.messageEditButton')?.remove();}
+socket.on('chat:edited',updateEditedMessage);
 
 function updateNotificationBadge() {
   const unread = notifications.filter(item => !item.readAt).length;
@@ -383,16 +344,18 @@ async function sendFile(file, type) {
   if (type === 'image' || type === 'video') {
     const viewOnce = type === 'image' && $('viewOnceToggle')?.checked;
     if (type === 'image' && $('viewOnceToggle')) $('viewOnceToggle').checked = false;
-    socket.emit('chat:msg', {type, url:uploaded.url, fileName:uploaded.fileName, viewOnce});
+    socket.emit('chat:msg', {type, url:uploaded.url, fileName:uploaded.fileName, viewOnce, replyTo: replyToMessage});
+    clearReplyTo();
   } else if (type === 'audio') {
-    socket.emit('chat:msg', {type, url:uploaded.url, fileName:uploaded.fileName});
+    socket.emit('chat:msg', {type, url:uploaded.url, fileName:uploaded.fileName, replyTo: replyToMessage});
+    clearReplyTo();
   }
   return uploaded;
 }
 
 function stopVoiceTracks(){if(voiceStream){voiceStream.getTracks().forEach(track=>track.stop());voiceStream=null;}}
 function resetVoiceRecorder(){clearInterval(recordingTimer);recordingTimer=null;recorder=null;voiceChunks=[];recordingSeconds=0;discardRecording=false;stopVoiceTracks();$('voiceRecorderPanel').classList.add('hidden');$('chatMicBtn').classList.remove('recordingActive');$('recordingTime').textContent='00:00';$('pauseRecording').textContent='Pause';}
-$('chatMicBtn').onclick=async()=>{if(recorder)return;try{voiceStream=await navigator.mediaDevices.getUserMedia({audio:true});voiceChunks=[];recordingSeconds=0;discardRecording=false;recorder=new MediaRecorder(voiceStream);recorder.ondataavailable=e=>{if(e.data.size)voiceChunks.push(e.data);};recorder.onstop=async()=>{stopVoiceTracks();clearInterval(recordingTimer);recordingTimer=null;if(discardRecording){resetVoiceRecorder();return;}const blob=new Blob(voiceChunks,{type:recorder?.mimeType||'audio/webm'});try{await sendFile(new File([blob],'voice-note.webm',{type:blob.type}),'audio');}catch(error){alert(error.message||'Voice note could not be sent.');}resetVoiceRecorder();};recorder.start(250);$('voiceRecorderPanel').classList.remove('hidden');$('chatMicBtn').classList.add('recordingActive');$('recordingState').textContent='Recording voice note';$('pauseRecording').textContent='Pause';recordingTimer=setInterval(()=>{if(recorder?.state==='recording'){$('recordingTime').textContent=formatTime(++recordingSeconds);}},1000);}catch(error){alert('Microphone unavailable: '+error.message);resetVoiceRecorder();}};
+$('chatMicBtn').onclick=async()=>{if(recorder)return;try{voiceStream=await navigator.mediaDevices.getUserMedia({audio:true});voiceChunks=[];recordingSeconds=0;discardRecording=false;recorder=new MediaRecorder(voiceStream);recorder.ondataavailable=e=>{if(e.data.size)voiceChunks.push(e.data);};recorder.onstop=async()=>{stopVoiceTracks();clearInterval(recordingTimer);recordingTimer=null;if(discardRecording){resetVoiceRecorder();return;}const mime=recorder?.mimeType||voiceChunks[0]?.type||'audio/webm';const blob=new Blob(voiceChunks,{type:mime});const ext=mime.includes('mp4')?'m4a':mime.includes('ogg')?'ogg':mime.includes('wav')?'wav':'webm';try{await sendFile(new File([blob],`voice-note.${ext}`,{type:mime}),'audio');}catch(error){alert(error.message||'Voice note could not be sent.');}resetVoiceRecorder();};recorder.start(250);$('voiceRecorderPanel').classList.remove('hidden');$('chatMicBtn').classList.add('recordingActive');$('recordingState').textContent='Recording voice note';$('pauseRecording').textContent='Pause';recordingTimer=setInterval(()=>{if(recorder?.state==='recording'){$('recordingTime').textContent=formatTime(++recordingSeconds);}},1000);}catch(error){alert('Microphone unavailable: '+error.message);resetVoiceRecorder();}};
 $('pauseRecording').onclick=()=>{if(!recorder)return;if(recorder.state==='recording'){recorder.pause();$('pauseRecording').textContent='Resume';$('recordingState').textContent='Recording paused';}else if(recorder.state==='paused'){recorder.resume();$('pauseRecording').textContent='Pause';$('recordingState').textContent='Recording voice note';}};
 $('deleteRecording').onclick=()=>{if(!recorder)return;discardRecording=true;recorder.stop();};
 $('sendRecording').onclick=()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();};
