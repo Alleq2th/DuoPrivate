@@ -393,6 +393,10 @@ app.post('/api/messages/:id/view-once', requireAuth, async (req, res) => {
 app.get('/media/:filename', requireAuth, async (req, res) => {
   if (!supabaseEnabled || !/^[\w.-]+$/.test(req.params.filename)) return res.sendStatus(404);
   try {
+    const messageFilter = new URLSearchParams({ select: 'id,view_once,viewed_by', media_path: 'eq.' + req.params.filename });
+    const linkedMessages = await supabaseRequest('duo_messages?' + messageFilter);
+    const viewOnceMessage = linkedMessages.find(message => message.view_once);
+    if (viewOnceMessage?.viewed_by?.includes(req.user.email)) return res.status(410).json({ error: 'This view-once photo has expired.' });
     const response = await fetch(`${supabaseUrl}/storage/v1/object/duo-media/${encodeURIComponent(req.params.filename)}`, {
       headers: { apikey: supabaseServiceKey, Authorization: `Bearer ${supabaseServiceKey}` }
     });
@@ -492,7 +496,7 @@ io.on('connection', socket => {
     try {
       if (supabaseEnabled) {
         const mediaPath = url.startsWith('/media/') ? decodeURIComponent(url.slice('/media/'.length)) : '';
-        const query = new URLSearchParams({ select: 'id,sender_email,message_type,body,media_path,media_name,created_at' });
+        const query = new URLSearchParams({ select: 'id,sender_email,message_type,body,media_path,media_name,view_once,viewed_by,created_at' });
         const rows = await supabaseRequest(`duo_messages?${query}`, {
           method: 'POST',
           body: { sender_email: user.email, message_type: type, body: text, media_path: mediaPath, media_name: fileName, view_once: type === 'image' && Boolean(message.viewOnce), viewed_by: [] },
@@ -524,7 +528,7 @@ io.on('connection', socket => {
 
   socket.on('status:create', async status => {
     const user = socket.data.user;
-    if (!user || !status || !/^\\/(?:uploads|media)\\/[\\w.-]+$/.test(String(status.url || ''))) return;
+    if (!user || !status || !/^\/(?:uploads|media)\/[\w.-]+$/.test(String(status.url || ''))) return;
     const type = status.type === 'video' ? 'video' : 'image';
     const mediaPath = status.url.startsWith('/media/') ? decodeURIComponent(status.url.slice('/media/'.length)) : '';
     const item = { id: crypto.randomUUID(), type, url: status.url, caption: String(status.caption || '').slice(0, 500), at: Date.now(), expiresAt: Date.now() + 24 * 60 * 60 * 1000, user: { email: user.email, name: user.name } };
