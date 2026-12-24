@@ -51,7 +51,7 @@ app.use('/uploads', requireAuth, express.static(upDir));
 app.get('/healthz', (_req, res) => res.status(200).json({ ok: true }));
 
 function emptyState() {
-  return { chat: [], notifications: [], watch: { url: '', type: 'youtube', time: 0, playing: false }, comments: [], profiles: {} };
+  return { chat: [], notifications: [], statuses: [], watch: { url: '', type: 'youtube', time: 0, playing: false }, comments: [], profiles: {} };
 }
 
 function loadState() {
@@ -102,6 +102,8 @@ function mapCloudMessage(row) {
     text: row.body || '',
     url: row.media_path ? `/media/${encodeURIComponent(row.media_path)}` : '',
     fileName: row.media_name || '',
+    viewOnce: Boolean(row.view_once),
+    viewedBy: row.viewed_by || [],
     user: { email: row.sender_email, name: state.profiles[row.sender_email]?.name || 'Private' },
     at: Date.parse(row.created_at)
   };
@@ -115,7 +117,7 @@ async function refreshCloudProfiles() {
 
 async function loadCloudMessages() {
   const query = new URLSearchParams({
-    select: 'id,sender_email,message_type,body,media_path,media_name,created_at',
+    select: 'id,sender_email,message_type,body,media_path,media_name,view_once,viewed_by,created_at',
     order: 'created_at.asc',
     limit: '500'
   });
@@ -140,6 +142,25 @@ async function loadCloudNotifications(email) {
     body: row.body,
     at: Date.parse(row.created_at),
     readAt: row.read_at ? Date.parse(row.read_at) : null
+  }));
+}
+
+async function loadCloudStatuses() {
+  const query = new URLSearchParams({
+    select: 'id,owner_email,media_type,media_path,caption,created_at,expires_at',
+    expires_at: 'gt.' + new Date().toISOString(),
+    order: 'created_at.desc',
+    limit: '100'
+  });
+  const rows = await supabaseRequest(`duo_statuses?${query}`);
+  return rows.map(row => ({
+    id: row.id,
+    type: row.media_type,
+    url: `/media/${encodeURIComponent(row.media_path)}`,
+    caption: row.caption || '',
+    at: Date.parse(row.created_at),
+    expiresAt: Date.parse(row.expires_at),
+    user: { email: row.owner_email, name: state.profiles[row.owner_email]?.name || 'Your person' }
   }));
 }
 
@@ -343,6 +364,32 @@ app.post('/api/upload', requireAuth, async (req, res) => {
   res.json({ url: `/uploads/${storedName}`, fileName, mime: match[1] });
 });
 
+app.post('/api/messages/:id/view-once', requireAuth, async (req, res) => {
+  try {
+    if (supabaseEnabled) {
+      const filter = new URLSearchParams({ select: 'id,sender_email,view_once,viewed_by', id: 'eq.' + req.params.id });
+      const rows = await supabaseRequest('duo_messages?' + filter);
+      const item = rows[0];
+      if (!item || !item.view_once || item.sender_email === req.user.email) return res.sendStatus(404);
+      const viewedBy = item.viewed_by || [];
+      if (!viewedBy.includes(req.user.email)) {
+        viewedBy.push(req.user.email);
+        await supabaseRequest('duo_messages?id=eq.' + encodeURIComponent(req.params.id), { method: 'PATCH', body: { viewed_by: viewedBy } });
+      }
+    } else {
+      const item = state.chat.find(message => message.id === req.params.id && message.viewOnce && message.user.email !== req.user.email);
+      if (!item) return res.sendStatus(404);
+      item.viewedBy = item.viewedBy || [];
+      if (!item.viewedBy.includes(req.user.email)) item.viewedBy.push(req.user.email);
+      persistState();
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('DuoPrivate view-once update failed:', error.message);
+    res.status(503).json({ error: 'Could not mark this photo as viewed.' });
+  }
+});
+
 app.get('/media/:filename', requireAuth, async (req, res) => {
   if (!supabaseEnabled || !/^[\w.-]+$/.test(req.params.filename)) return res.sendStatus(404);
   try {
@@ -376,19 +423,16 @@ io.on('connection', socket => {
     try {
       if (supabaseEnabled) {
         await refreshCloudProfiles();
-        const [chat, notifications, watch, comments] = await Promise.all([
-          loadCloudMessages(),
-          loadCloudNotifications(email),
-          loadCloudWatch(),
-          loadCloudWatchComments()
+        const [chat, notifications, watch, comments, statuses] = await Promise.all([
+          loadCloudMessages(), loadCloudNotifications(email), loadCloudWatch(), loadCloudWatchComments(), loadCloudStatuses()
         ]);
-        state.watch = watch;
-        state.comments = comments;
-        if (socket.connected) socket.emit('init', { chat, comments, watch, presence: getPresence(), notifications });
+        state.watch = watch; state.comments = comments; state.statuses = statuses;
+        if (socket.connected) socket.emit('init', { chat, comments, watch, statuses, presence: getPresence(), notifications });
       } else if (socket.connected) {
         socket.emit('init', {
           chat: state.chat,
           comments: state.comments,
+          statuses: (state.statuses || []).filter(item => item.expiresAt > Date.now()),
           watch: state.watch,
           presence: getPresence(),
           notifications: state.notifications.filter(item => item.recipientEmail === email)
@@ -451,12 +495,12 @@ io.on('connection', socket => {
         const query = new URLSearchParams({ select: 'id,sender_email,message_type,body,media_path,media_name,created_at' });
         const rows = await supabaseRequest(`duo_messages?${query}`, {
           method: 'POST',
-          body: { sender_email: user.email, message_type: type, body: text, media_path: mediaPath, media_name: fileName },
+          body: { sender_email: user.email, message_type: type, body: text, media_path: mediaPath, media_name: fileName, view_once: type === 'image' && Boolean(message.viewOnce), viewed_by: [] },
           prefer: 'return=representation'
         });
         item = mapCloudMessage(rows[0]);
       } else {
-        item = { id: crypto.randomUUID(), type, text, url, fileName, user: { ...user }, at: Date.now() };
+        item = { id: crypto.randomUUID(), type, text, url, fileName, viewOnce: type === 'image' && Boolean(message.viewOnce), viewedBy: [], user: { ...user }, at: Date.now() };
         state.chat.push(item);
         persistState();
       }
@@ -475,6 +519,28 @@ io.on('connection', socket => {
       addNotification(recipient, user, 'message', body).catch(error => {
         console.error('DuoPrivate notification save failed:', error.message);
       });
+    }
+  });
+
+  socket.on('status:create', async status => {
+    const user = socket.data.user;
+    if (!user || !status || !/^\\/(?:uploads|media)\\/[\\w.-]+$/.test(String(status.url || ''))) return;
+    const type = status.type === 'video' ? 'video' : 'image';
+    const mediaPath = status.url.startsWith('/media/') ? decodeURIComponent(status.url.slice('/media/'.length)) : '';
+    const item = { id: crypto.randomUUID(), type, url: status.url, caption: String(status.caption || '').slice(0, 500), at: Date.now(), expiresAt: Date.now() + 24 * 60 * 60 * 1000, user: { email: user.email, name: user.name } };
+    try {
+      if (supabaseEnabled) {
+        if (!mediaPath) throw new Error('Cloud status media must be stored in Supabase.');
+        const rows = await supabaseRequest('duo_statuses?select=id,created_at,expires_at', { method: 'POST', body: { owner_email: user.email, media_type: type, media_path: mediaPath, caption: item.caption }, prefer: 'return=representation' });
+        if (rows[0]) { item.id = rows[0].id; item.at = Date.parse(rows[0].created_at); item.expiresAt = Date.parse(rows[0].expires_at); }
+      }
+      state.statuses = (state.statuses || []).filter(entry => entry.expiresAt > Date.now());
+      state.statuses.unshift(item);
+      if (!supabaseEnabled) persistState();
+      io.emit('status:update', state.statuses);
+    } catch (error) {
+      console.error('DuoPrivate status save failed:', error.message);
+      socket.emit('app:error', { message: 'Your status could not be saved. Check the Supabase status table.' });
     }
   });
 
