@@ -12,6 +12,13 @@ let selectedAvatar = '';
 let ytPlayer = null;
 let videoEl = null;
 let suppressSync = false;
+let statuses = [];
+let recorder = null;
+let voiceStream = null;
+let voiceChunks = [];
+let recordingTimer = null;
+let recordingSeconds = 0;
+let discardRecording = false;
 
 function apiUrl(path) {
   return new URL(path, duoServerUrl || location.origin).toString();
@@ -29,8 +36,9 @@ async function loadProtectedMedia(element, path) {
 }
 
 function show(id) {
-  ['loginView','homeView','notificationView','personView','profileView','chatView','callView','watchView'].forEach(name => $(name)?.classList.add('hidden'));
+  ['loginView','homeView','statusView','callsView','statusViewer','notificationView','personView','profileView','chatView','callView','watchView'].forEach(name => $(name)?.classList.add('hidden'));
   $(id)?.classList.remove('hidden');
+  document.querySelectorAll('.navItem').forEach(item => item.classList.toggle('active', item.dataset.view === id));
 }
 
 function escapeHtml(value) {
@@ -78,7 +86,7 @@ function enterApp() {
   }
   selectedAvatar = me.avatar || '';
   $('profileName').value = me.name;
-  setAvatar($('myAvatarPreview'), me.avatar, '🙂');
+  setAvatar($('myAvatarPreview'), me.avatar, 'DP');
   renderPartner();
   show('homeView');
 }
@@ -107,9 +115,9 @@ function renderPartner() {
   $('contactName').textContent = name;
   $('chatName').textContent = name;
   $('personName').textContent = name;
-  setAvatar($('partnerAvatar'), partner?.avatar, '👩‍❤️‍👨');
-  setAvatar($('personAvatar'), partner?.avatar, '👩‍❤️‍👨');
-  setAvatar($('chatAvatar'), partner?.avatar, '👩‍❤️‍👨');
+  setAvatar($('partnerAvatar'), partner?.avatar, 'DP');
+  setAvatar($('personAvatar'), partner?.avatar, 'DP');
+  setAvatar($('chatAvatar'), partner?.avatar, 'DP');
   const status = partner?.online ? 'Online now' : formatLastSeen(partner?.lastSeen);
   $('partnerStatus').textContent = status;
   $('personStatus').textContent = status;
@@ -194,7 +202,7 @@ $('profilePhoto').onchange = event => {
   const file = event.target.files[0];
   if (file) sendFile(file, 'profile').then(uploaded => {
     selectedAvatar = uploaded.url;
-    setAvatar($('myAvatarPreview'), selectedAvatar, '🙂');
+    setAvatar($('myAvatarPreview'), selectedAvatar, 'DP');
   }).catch(error => {
     $('profileError').textContent = error.message || 'Photo upload failed.';
   });
@@ -215,17 +223,29 @@ $('saveProfile').onclick = () => {
 
 $('closeChat').onclick = () => show('homeView');
 $('closeWatch').onclick = () => show('homeView');
+document.querySelectorAll('.navItem').forEach(item => item.addEventListener('click', () => show(item.dataset.view)));
+$('callsVoice').onclick = () => openCall('voice');
+$('callsVideo').onclick = () => openCall('video');
+$('statusCreateBtn').onclick = () => $('statusFile').click();
+$('statusFile').onchange = async event => { const file=event.target.files[0]; if(!file)return; try { const uploaded=await sendFile(file,'status'); socket.emit('status:create',{url:uploaded.url,type:file.type.startsWith('video/')?'video':'image',caption:''}); event.target.value=''; show('statusView'); } catch(error){alert(error.message||'Status upload failed.');} };
+$('closeStatusViewer').onclick = () => show('statusView');
 
 function addChatMessage(m) {
   const mine = me && m.user?.email === me.email;
   const row = document.createElement('div');
   row.className = `chatBubble ${mine ? 'mine' : 'theirs'}`;
   const name = escapeHtml(m.user?.name || 'Private');
-  if (m.type === 'image' && m.url) row.innerHTML = `<span class="chatName">${name}</span><img alt="Photo">`;
+  if (m.type === 'image' && m.url && m.viewOnce && !mine) row.innerHTML = `<span class="chatName">${name}</span><button class="viewOnceOpen" type="button">Open photo once</button>`;
+  else if (m.type === 'image' && m.url && m.viewOnce && mine) row.innerHTML = `<span class="chatName">${name}</span><span class="viewOnceSent">View-once photo sent</span>`;
+  else if (m.type === 'image' && m.url) row.innerHTML = `<span class="chatName">${name}</span><img alt="Photo">`;
   else if (m.type === 'video' && m.url) row.innerHTML = `<span class="chatName">${name}</span><video controls playsinline></video>`;
   else if (m.type === 'audio' && m.url) row.innerHTML = `<span class="chatName">${name}</span><audio controls></audio>`;
   else row.innerHTML = `<span class="chatName">${name}</span>${escapeHtml(m.text || '')}`;
-  if (m.url) {
+  if (m.url && m.viewOnce && !mine) {
+    const openOnce=row.querySelector('.viewOnceOpen');
+    openOnce.onclick=async()=>{openOnce.disabled=true;try{const img=document.createElement('img');img.alt='View-once photo';openOnce.replaceWith(img);await loadProtectedMedia(img,m.url);img.onclick=()=>{img.remove();const note=document.createElement('span');note.className='viewOnceSent';note.textContent='Photo viewed';row.insertBefore(note,row.querySelector('.chatTime'));};setTimeout(()=>{if(img.isConnected){img.remove();const note=document.createElement('span');note.className='viewOnceSent';note.textContent='Photo expired';row.insertBefore(note,row.querySelector('.chatTime'));}},10000);fetch(apiUrl(`/api/messages/${encodeURIComponent(m.id)}/view-once`),{method:'POST',headers:{Authorization:`Bearer ${authToken}`}}).catch(()=>{});}catch(error){openOnce.disabled=false;alert(error.message);}};
+  }
+  if (m.url && !(m.viewOnce && !mine)) {
     const mediaElement = row.querySelector('img, video, audio');
     if (mediaElement) {
       loadProtectedMedia(mediaElement, m.url).catch(error => {
@@ -254,7 +274,7 @@ function addChatMessage(m) {
         alert(error.message || 'Could not download this media.');
       }
     };
-    row.appendChild(save);
+    if (!m.viewOnce) row.appendChild(save);
   }
   const sentAt = document.createElement('span');
   sentAt.className = 'chatTime';
@@ -262,9 +282,9 @@ function addChatMessage(m) {
   row.appendChild(sentAt);
   $('chatMessages').appendChild(row);
   $('chatMessages').scrollTop = $('chatMessages').scrollHeight;
-  $('contactPreview').textContent = m.type === 'image' ? '📷 Photo'
-    : m.type === 'video' ? '🎬 Video'
-      : m.type === 'audio' ? '🎤 Voice message'
+  $('contactPreview').textContent = m.type === 'image' ? (m.viewOnce ? 'View-once photo' : 'Photo')
+    : m.type === 'video' ? 'Video'
+      : m.type === 'audio' ? 'Voice message'
         : m.text || 'Message';
 }
 
@@ -359,34 +379,29 @@ async function sendFile(file, type) {
   });
   const uploaded = await res.json();
   if (!res.ok) throw new Error(uploaded.error || 'Upload failed');
-  if (type !== 'profile') socket.emit('chat:msg', {type, url:uploaded.url, fileName:uploaded.fileName});
+  if (type === 'image' || type === 'video') {
+    const viewOnce = type === 'image' && $('viewOnceToggle')?.checked;
+    if (type === 'image' && $('viewOnceToggle')) $('viewOnceToggle').checked = false;
+    socket.emit('chat:msg', {type, url:uploaded.url, fileName:uploaded.fileName, viewOnce});
+  }
   return uploaded;
 }
 
-let recorder = null;
-$('chatMicBtn').onclick = async () => {
-  if (recorder?.state === 'recording') {
-    recorder.stop();
-    $('chatMicBtn').textContent = '🎤';
-    return;
-  }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({audio:true});
-    const chunks = [];
-    recorder = new MediaRecorder(stream);
-    recorder.ondataavailable = e => chunks.push(e.data);
-    recorder.onstop = () => {
-      stream.getTracks().forEach(track => track.stop());
-      const blob = new Blob(chunks, {type:'audio/webm'});
-      sendFile(new File([blob], 'voice-note.webm', {type:'audio/webm'}), 'audio').catch(error => alert(error.message));
-    };
-    recorder.start();
-    $('chatMicBtn').textContent = '⏹';
-  } catch (error) {
-    alert('Microphone blocked: ' + error.message);
-  }
-};
+function stopVoiceTracks(){if(voiceStream){voiceStream.getTracks().forEach(track=>track.stop());voiceStream=null;}}
+function resetVoiceRecorder(){clearInterval(recordingTimer);recordingTimer=null;recorder=null;voiceChunks=[];recordingSeconds=0;discardRecording=false;stopVoiceTracks();$('voiceRecorderPanel').classList.add('hidden');$('chatMicBtn').classList.remove('recordingActive');$('recordingTime').textContent='00:00';$('pauseRecording').textContent='Pause';}
+$('chatMicBtn').onclick=async()=>{if(recorder)return;try{voiceStream=await navigator.mediaDevices.getUserMedia({audio:true});voiceChunks=[];recordingSeconds=0;discardRecording=false;recorder=new MediaRecorder(voiceStream);recorder.ondataavailable=e=>{if(e.data.size)voiceChunks.push(e.data);};recorder.onstop=async()=>{stopVoiceTracks();clearInterval(recordingTimer);recordingTimer=null;if(discardRecording){resetVoiceRecorder();return;}const blob=new Blob(voiceChunks,{type:recorder?.mimeType||'audio/webm'});try{await sendFile(new File([blob],'voice-note.webm',{type:blob.type}),'audio');}catch(error){alert(error.message||'Voice note could not be sent.');}resetVoiceRecorder();};recorder.start(250);$('voiceRecorderPanel').classList.remove('hidden');$('chatMicBtn').classList.add('recordingActive');$('recordingState').textContent='Recording voice note';$('pauseRecording').textContent='Pause';recordingTimer=setInterval(()=>{if(recorder?.state==='recording'){$('recordingTime').textContent=formatTime(++recordingSeconds);}},1000);}catch(error){alert('Microphone unavailable: '+error.message);resetVoiceRecorder();}};
+$('pauseRecording').onclick=()=>{if(!recorder)return;if(recorder.state==='recording'){recorder.pause();$('pauseRecording').textContent='Resume';$('recordingState').textContent='Recording paused';}else if(recorder.state==='paused'){recorder.resume();$('pauseRecording').textContent='Pause';$('recordingState').textContent='Recording voice note';}};
+$('deleteRecording').onclick=()=>{if(!recorder)return;discardRecording=true;recorder.stop();};
+$('sendRecording').onclick=()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();};
 
+function renderStatuses(){
+ const list=$('statusList');if(!list)return;list.replaceChildren();
+ const active=statuses.filter(item=>new Date(item.expiresAt||item.expires_at||Date.now()+1).getTime()>Date.now()).sort((a,b)=>(b.at||0)-(a.at||0));
+ if(!active.length){const p=document.createElement('p');p.className='emptyState';p.textContent='No status updates yet.';list.appendChild(p);return;}
+ active.forEach(item=>{const btn=document.createElement('button');btn.className='statusItem';const thumb=document.createElement('span');thumb.className='statusThumb'+(item.type==='video'?' videoThumb':'');if(item.type==='video')thumb.textContent='▷';btn.appendChild(thumb);const copy=document.createElement('span');const title=document.createElement('b');title.textContent=item.user?.email===me?.email?'My status':item.user?.name||'Your person';const time=document.createElement('small');time.textContent=new Date(item.at||Date.now()).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});copy.append(title,time);btn.appendChild(copy);if(item.type!=='video'&&item.url)loadProtectedMedia(thumb,item.url).catch(()=>{});btn.onclick=()=>openStatus(item);list.appendChild(btn);});
+}
+function openStatus(item){const host=$('statusViewerMedia');host.replaceChildren();const media=document.createElement(item.type==='video'?'video':'img');if(item.type==='video'){media.controls=true;media.autoplay=true;media.playsInline=true;}else media.alt='Status update';host.appendChild(media);loadProtectedMedia(media,item.url).catch(()=>{media.replaceWith(document.createTextNode('This status is unavailable.'));});$('statusViewerCaption').textContent=item.caption||'';show('statusViewer');}
+$('closeStatusViewer').onclick=()=>show('statusView');
 function extractYouTubeId(url) {
   const match = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([\w-]{11})/);
   return match ? match[1] : null;
@@ -480,6 +495,8 @@ $('commentInput').onkeydown = e => { if (e.key === 'Enter') sendComment(); };
 socket.on('init', data => {
   $('chatMessages').innerHTML = '';
   $('commentsList').innerHTML = '';
+  statuses = data.statuses || [];
+  renderStatuses();
   presence = data.presence || [];
   notifications = data.notifications || [];
   updateNotificationBadge();
@@ -493,6 +510,7 @@ socket.on('presence:update', users => {
   renderPartner();
 });
 socket.on('chat:msg', addChatMessage);
+socket.on('status:update', items => { statuses=items||[]; renderStatuses(); });
 socket.on('notification:new', receiveNotification);
 socket.on('app:error', data => {
   $('activityToastText').textContent = data?.message || 'Something could not be saved.';
@@ -508,7 +526,7 @@ socket.on('watch:load', watch => {
     if (id) loadYouTube(id, watch.time || 0);
   } else if (watch.type === 'video') loadDirectVideo(watch.url, watch.time || 0);
   else if (watch.type === 'screen') {
-    $('playerBox').innerHTML = '<div class="screenShareHelp"><b>Screen Share Mode</b><p>Tap 📞 Call, join the room, and turn on Screen Share. Use this for Netflix, TikTok, Instagram, or other blocked sites.</p></div>';
+    $('playerBox').innerHTML = '<div class="screenShareHelp"><b>Screen Share Mode</b><p>Start a call and turn on Screen Share. Use this for streaming and social platforms.</p></div>';
   }
   setTimeout(() => suppressSync = false, 600);
 });
