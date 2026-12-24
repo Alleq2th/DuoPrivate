@@ -107,6 +107,8 @@ function mapCloudMessage(row) {
     text: row.body || '',
     url: row.media_path ? `/media/${encodeURIComponent(row.media_path)}` : '',
     fileName: row.media_name || '',
+    replyTo: row.reply_to_id ? { id: row.reply_to_id, text: row.reply_to_body || '', sender: row.reply_to_sender || '' } : null,
+    editedAt: row.edited_at ? Date.parse(row.edited_at) : null,
     viewOnce: Boolean(row.view_once),
     viewedBy: row.viewed_by || [],
     user: { email: row.sender_email, name: state.profiles[row.sender_email]?.name || 'Private' },
@@ -122,7 +124,7 @@ async function refreshCloudProfiles() {
 
 async function loadCloudMessages() {
   const query = new URLSearchParams({
-    select: 'id,sender_email,message_type,body,media_path,media_name,view_once,viewed_by,created_at',
+    select: 'id,sender_email,message_type,body,media_path,media_name,reply_to_id,reply_to_body,reply_to_sender,edited_at,view_once,viewed_by,created_at',
     order: 'created_at.asc',
     limit: '500'
   });
@@ -337,7 +339,7 @@ app.post('/api/login', async (req, res) => {
 
 app.post('/api/upload', requireAuth, async (req, res) => {
   const dataUrl = String(req.body.dataUrl || '');
-  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  const match = dataUrl.match(/^data:([^,]+);base64,([\\s\\S]+)$/);
   if (!match) return res.status(400).json({ error: 'Bad file.' });
   const buffer = Buffer.from(match[2], 'base64');
   const fileName = String(req.body.fileName || 'upload.bin').slice(0, 180);
@@ -501,15 +503,20 @@ io.on('connection', socket => {
     try {
       if (supabaseEnabled) {
         const mediaPath = url.startsWith('/media/') ? decodeURIComponent(url.slice('/media/'.length)) : '';
-        const query = new URLSearchParams({ select: 'id,sender_email,message_type,body,media_path,media_name,view_once,viewed_by,created_at' });
+        const replyTo = message.replyTo && typeof message.replyTo === 'object' ? {
+          id: String(message.replyTo.id || '').slice(0, 80),
+          text: String(message.replyTo.text || '').slice(0, 500),
+          sender: String(message.replyTo.sender || '').slice(0, 80)
+        } : null;
+        const query = new URLSearchParams({ select: 'id,sender_email,message_type,body,media_path,media_name,reply_to_id,reply_to_body,reply_to_sender,edited_at,view_once,viewed_by,created_at' });
         const rows = await supabaseRequest(`duo_messages?${query}`, {
           method: 'POST',
-          body: { sender_email: user.email, message_type: type, body: text, media_path: mediaPath, media_name: fileName, view_once: type === 'image' && Boolean(message.viewOnce), viewed_by: [] },
+          body: { sender_email: user.email, message_type: type, body: text, media_path: mediaPath, media_name: fileName, reply_to_id: replyTo?.id || null, reply_to_body: replyTo?.text || null, reply_to_sender: replyTo?.sender || null, view_once: type === 'image' && Boolean(message.viewOnce), viewed_by: [] },
           prefer: 'return=representation'
         });
         item = mapCloudMessage(rows[0]);
       } else {
-        item = { id: crypto.randomUUID(), type, text, url, fileName, viewOnce: type === 'image' && Boolean(message.viewOnce), viewedBy: [], user: { ...user }, at: Date.now() };
+        item = { id: crypto.randomUUID(), type, text, url, fileName, replyTo: message.replyTo && typeof message.replyTo === 'object' ? { id: String(message.replyTo.id || ''), text: String(message.replyTo.text || '').slice(0,500), sender: String(message.replyTo.sender || '').slice(0,80) } : null, editedAt: null, viewOnce: type === 'image' && Boolean(message.viewOnce), viewedBy: [], user: { ...user }, at: Date.now() };
         state.chat.push(item);
         persistState();
       }
@@ -528,6 +535,43 @@ io.on('connection', socket => {
       addNotification(recipient, user, 'message', body).catch(error => {
         console.error('DuoPrivate notification save failed:', error.message);
       });
+    }
+  });
+
+  socket.on('chat:edit', async payload => {
+    const user = socket.data.user;
+    const id = String(payload?.id || '').slice(0, 80);
+    const text = String(payload?.text || '').trim().slice(0, 10000);
+    if (!user || !id || !text) return;
+    const editedAt = new Date().toISOString();
+    try {
+      if (supabaseEnabled) {
+        const filter = new URLSearchParams({
+          id: 'eq.' + id,
+          sender_email: 'eq.' + user.email,
+          created_at: 'gte.' + new Date(Date.now() - 15 * 60 * 1000).toISOString()
+        });
+        const rows = await supabaseRequest('duo_messages?' + filter + '&select=id', {
+          method: 'PATCH', body: { body: text, edited_at: editedAt }, prefer: 'return=representation'
+        });
+        if (!rows.length) {
+          socket.emit('app:error', { message: 'This message can no longer be edited. Editing is available for 15 minutes after sending.' });
+          return;
+        }
+      } else {
+        const item = state.chat.find(message => message.id === id && message.user.email === user.email);
+        if (!item || Date.now() - item.at > 15 * 60 * 1000) {
+          socket.emit('app:error', { message: 'This message can no longer be edited. Editing is available for 15 minutes after sending.' });
+          return;
+        }
+        item.text = text;
+        item.editedAt = Date.parse(editedAt);
+        persistState();
+      }
+      io.emit('chat:edited', { id, text, editedAt: Date.parse(editedAt), email: user.email });
+    } catch (error) {
+      console.error('DuoPrivate message edit failed:', error.message);
+      socket.emit('app:error', { message: 'Your message could not be edited.' });
     }
   });
 
