@@ -133,6 +133,28 @@
   <input id="chatVideo" type="file" accept="video/*" hidden />
 </div>
 
+<div id="incomingCallOverlay" class="incomingCallOverlay hidden" role="dialog" aria-modal="true">
+  <div class="incomingCallCard">
+    <div class="incomingCallIcon">☎</div>
+    <p id="incomingCallType">Incoming voice call</p>
+    <h2 id="incomingCallName">Your person</h2>
+    <div class="incomingCallActions">
+      <button id="declineIncomingCall" type="button">Decline</button>
+      <button id="acceptIncomingCall" type="button">Accept</button>
+    </div>
+  </div>
+</div>
+<div id="outgoingCallOverlay" class="incomingCallOverlay hidden" role="dialog" aria-modal="true">
+  <div class="incomingCallCard">
+    <div class="incomingCallIcon">☎</div>
+    <p id="outgoingCallType">Calling…</p>
+    <h2 id="outgoingCallName">Your person</h2>
+    <div class="incomingCallActions">
+      <button id="cancelOutgoingCall" type="button">Cancel call</button>
+    </div>
+  </div>
+</div>
+
 <div id="callView" class="screen hidden fullscreen">
   <div class="callHeader">
     <button id="closeCall" class="ghost">← Back</button>
