@@ -20,6 +20,9 @@ let recordingTimer = null;
 let recordingSeconds = 0;
 let discardRecording = false;
 let replyToMessage = null;
+let outgoingCallKind = null;
+let outgoingCallId = null;
+let incomingCall = null;
 
 function apiUrl(path) {
   return new URL(path, duoServerUrl || location.origin).toString();
@@ -151,22 +154,30 @@ function formatLastSeen(timestamp) {
 }
 
 function openCall(kind, notify = true) {
+  if (notify) {
+    outgoingCallKind = kind;
+    outgoingCallId = null;
+    $('outgoingCallType').textContent = kind === 'voice' ? 'Calling…' : 'Video calling…';
+    $('outgoingCallName').textContent = partnerProfile()?.name || 'Your person';
+    $('outgoingCallOverlay').classList.remove('hidden');
+    socket.emit('call:start', {kind: kind === 'voice' ? 'voice_call' : 'video_call'});
+    return;
+  }
+
   const configuredCallUrl = String(duoConfig.callUrl || '').trim();
   if (!configuredCallUrl) {
-    alert('DuoPrivate calling is not configured yet. Set the MiroTalk service URL in public/runtime-config.js.');
+    alert('MiroTalk is not configured. Check the call service URL.');
     return;
   }
 
   let callUrl;
   try {
     callUrl = new URL(configuredCallUrl);
-    if (!['https:', 'http:'].includes(callUrl.protocol)) throw new Error('Invalid call service URL');
+    if (!['https:', 'http:'].includes(callUrl.protocol)) throw new Error('Invalid URL');
   } catch {
-    alert('The MiroTalk service URL is invalid. Check public/runtime-config.js.');
+    alert('The MiroTalk service URL is invalid.');
     return;
   }
-
-  if (notify) socket.emit('call:start', {kind: kind === 'voice' ? 'voice_call' : 'video_call'});
 
   callUrl.pathname = '/';
   callUrl.search = new URLSearchParams({
