@@ -151,31 +151,26 @@ function formatLastSeen(timestamp) {
 }
 
 function openCall(kind, notify = true) {
-  const configuredCallUrl = String(duoConfig.callUrl || '').trim();
-  if (!configuredCallUrl) {
-    alert('DuoPrivate calling is not configured yet. Add the MiroTalk service URL as MIROTALK_URL in Vercel Environment Variables, then redeploy.');
-    return;
-  }
-  let callUrl;
-  try {
-    callUrl = new URL(configuredCallUrl);
-    if (!['https:', 'http:'].includes(callUrl.protocol)) throw new Error('Invalid call service URL');
-  } catch {
-    alert('The MiroTalk call service URL is invalid. Check the MIROTALK_URL setting in Vercel.');
-    return;
-  }
+  // Shared unlisted room for the two DuoPrivate members. Public Jitsi is for initial testing.
+  const room = 'duoprivate-room-7f3c9a2e6b4d8f1c5a0e3b9d2c6f8a1e';
   if (notify) socket.emit('call:start', {kind: kind === 'voice' ? 'voice_call' : 'video_call'});
-  callUrl.pathname = '/';
-  callUrl.search = new URLSearchParams({
-    room: 'duo-private-room',
-    name: me?.name || 'Private',
-    audio: '1',
-    video: kind === 'voice' ? '0' : '1'
+  const callUrl = new URL('https://meet.jit.si/' + room);
+  const displayName = me?.name || 'Private';
+  callUrl.hash = new URLSearchParams({
+    'config.prejoinPageEnabled': 'false',
+    'config.startWithAudioMuted': 'false',
+    'config.startWithVideoMuted': kind === 'voice' ? 'true' : 'false',
+    'userInfo.displayName': displayName
   }).toString();
-  $('callFrame').src = callUrl.toString();
+  const frame = $('callFrame');
+  frame.allow = 'camera; microphone; display-capture; autoplay; fullscreen';
+  frame.src = callUrl.toString();
   show('callView');
 }
-$('closeCall').onclick = () => show('homeView');
+$('closeCall').onclick = () => {
+  $('callFrame').src = 'about:blank';
+  show('homeView');
+};
 $('startCallFromWatch').onclick = () => openCall('video');
 $('openPerson').onclick = () => show('personView');
 $('closePerson').onclick = () => show('homeView');
