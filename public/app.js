@@ -256,6 +256,21 @@ $('closeWatch').onclick = () => show('homeView');
 document.querySelectorAll('.navItem').forEach(item => item.addEventListener('click', () => show(item.dataset.view)));
 $('callsVoice').onclick = () => openCall('voice');
 $('callsVideo').onclick = () => openCall('video');
+$('acceptIncomingCall').onclick = () => {
+  if (!incomingCall?.callId) return;
+  socket.emit('call:accept', {callId: incomingCall.callId});
+};
+$('declineIncomingCall').onclick = () => {
+  if (incomingCall?.callId) socket.emit('call:decline', {callId: incomingCall.callId});
+  $('incomingCallOverlay').classList.add('hidden');
+  incomingCall = null;
+};
+$('cancelOutgoingCall').onclick = () => {
+  if (outgoingCallId) socket.emit('call:cancel', {callId: outgoingCallId});
+  $('outgoingCallOverlay').classList.add('hidden');
+  outgoingCallId = null;
+  outgoingCallKind = null;
+};
 $('statusCreateBtn').onclick = () => $('statusFile').click();
 $('statusFile').onchange = async event => { const file=event.target.files[0]; if(!file)return; try { const uploaded=await sendFile(file,'status'); socket.emit('status:create',{url:uploaded.url,type:file.type.startsWith('video/')?'video':'image',caption:''}); event.target.value=''; show('statusView'); } catch(error){alert(error.message||'Status upload failed.');} };
 $('closeStatusViewer').onclick = () => show('statusView');
@@ -507,6 +522,43 @@ socket.on('presence:update', users => {
 socket.on('chat:msg', addChatMessage);
 socket.on('status:update', items => { statuses=items||[]; renderStatuses(); });
 socket.on('notification:new', receiveNotification);
+socket.on('call:ringing', data => {
+  outgoingCallId = data.callId;
+  $('outgoingCallType').textContent = outgoingCallKind === 'voice' ? 'Calling…' : 'Video calling…';
+});
+socket.on('call:incoming', data => {
+  incomingCall = data;
+  $('incomingCallType').textContent = data.kind === 'voice_call' ? 'Incoming voice call' : 'Incoming video call';
+  $('incomingCallName').textContent = data.fromName || 'Your person';
+  $('incomingCallOverlay').classList.remove('hidden');
+});
+socket.on('call:accepted', data => {
+  $('incomingCallOverlay').classList.add('hidden');
+  $('outgoingCallOverlay').classList.add('hidden');
+  const kind = data.kind === 'voice_call' ? 'voice' : 'video';
+  outgoingCallId = null;
+  incomingCall = null;
+  openCall(kind, false);
+});
+socket.on('call:declined', () => {
+  $('outgoingCallOverlay').classList.add('hidden');
+  outgoingCallId = null;
+  alert('Your call was declined.');
+});
+socket.on('call:missed', () => {
+  $('outgoingCallOverlay').classList.add('hidden');
+  outgoingCallId = null;
+  alert('No answer. Try again later.');
+});
+socket.on('call:unavailable', data => {
+  $('outgoingCallOverlay').classList.add('hidden');
+  outgoingCallId = null;
+  alert(data.message || 'They are not online right now.');
+});
+socket.on('call:ended', () => {
+  $('incomingCallOverlay').classList.add('hidden');
+  incomingCall = null;
+});
 socket.on('app:error', data => {
   $('activityToastText').textContent = data?.message || 'Something could not be saved.';
   $('activityToastAction').textContent = 'Dismiss';
