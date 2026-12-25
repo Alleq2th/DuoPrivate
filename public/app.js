@@ -417,21 +417,46 @@ function extractYouTubeId(url) {
   return match ? match[1] : null;
 }
 
-function loadYouTube(id, startTime = 0) {
-  $('playerBox').innerHTML = '<div id="ytPlayer"></div>';
-  const start = () => {
+let youtubeApiLoading = false;
+let pendingYouTubeStart = null;
+
+function loadYouTube(id, startTime = 0, shouldPlay = false) {
+  pendingYouTubeStart = () => {
+    $('playerBox').innerHTML = '<div id="ytPlayer"></div>';
     ytPlayer = new YT.Player('ytPlayer', {
       width:'100%', height:'100%', videoId:id,
-      playerVars:{playsinline:1, start:Math.floor(startTime)},
-      events:{onStateChange:onYouTubeStateChange}
+      playerVars:{playsinline:1, start:Math.floor(startTime), rel:0},
+      events:{
+        onReady: event => {
+          if (shouldPlay) event.target.playVideo();
+        },
+        onStateChange:onYouTubeStateChange,
+        onError: event => {
+          $('playerBox').innerHTML = '<p class="muted">This YouTube video cannot be embedded. Try another video.</p>';
+          console.error('YouTube player error:', event.data);
+        }
+      }
     });
   };
-  if (window.YT?.Player) start();
-  else {
+
+  if (window.YT?.Player) {
+    pendingYouTubeStart();
+    return;
+  }
+  if (youtubeApiLoading) return;
+  youtubeApiLoading = true;
+  window.onYouTubeIframeAPIReady = () => {
+    youtubeApiLoading = false;
+    pendingYouTubeStart?.();
+  };
+  if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
     const tag = document.createElement('script');
     tag.src = 'https://www.youtube.com/iframe_api';
-    document.body.appendChild(tag);
-    window.onYouTubeIframeAPIReady = start;
+    tag.onerror = () => {
+      youtubeApiLoading = false;
+      $('playerBox').innerHTML = '<p class="muted">YouTube player could not load. Check your connection and try again.</p>';
+    };
+    document.head.appendChild(tag);
   }
 }
 
@@ -514,6 +539,7 @@ socket.on('init', data => {
   renderNotifications();
   (data.chat || []).forEach(addChatMessage);
   (data.comments || []).forEach(addComment);
+  if (data.watch) renderWatchState(data.watch, true);
 });
 socket.on('presence:update', users => {
   presence = users;
@@ -566,17 +592,37 @@ socket.on('app:error', data => {
   $('activityToast').classList.remove('hidden');
 });
 socket.on('watch:comment', addComment);
-socket.on('watch:load', watch => {
+function renderWatchState(watch, fromInitialLoad = false) {
+  if (!watch) return;
+  $('watchType').value = watch.type || 'youtube';
+  $('watchUrl').value = watch.url || '';
+  $('syncTime').textContent = formatTime(watch.time || 0);
+
+  if (!watch.url && watch.type !== 'screen') {
+    ytPlayer = null;
+    videoEl = null;
+    $('playerBox').innerHTML = '<p class="muted">Paste a YouTube link and press Load. The same video will appear for both of you.</p>';
+    return;
+  }
+
   suppressSync = true;
   if (watch.type === 'youtube') {
-    const id = extractYouTubeId(watch.url);
-    if (id) loadYouTube(id, watch.time || 0);
-  } else if (watch.type === 'video') loadDirectVideo(watch.url, watch.time || 0);
-  else if (watch.type === 'screen') {
+    const id = extractYouTubeId(watch.url || '');
+    if (!id) {
+      $('playerBox').innerHTML = '<p class="muted">That YouTube link is not valid. Paste a standard YouTube video link.</p>';
+    } else {
+      loadYouTube(id, watch.time || 0, Boolean(watch.playing));
+    }
+  } else if (watch.type === 'video') {
+    loadDirectVideo(watch.url, watch.time || 0);
+    if (watch.playing) videoEl.play().catch(() => {});
+  } else if (watch.type === 'screen') {
     $('playerBox').innerHTML = '<div class="screenShareHelp"><b>Screen Share Mode</b><p>Start a call and turn on Screen Share. Use this for streaming and social platforms.</p></div>';
   }
-  setTimeout(() => suppressSync = false, 600);
-});
+  setTimeout(() => suppressSync = false, fromInitialLoad ? 1500 : 800);
+}
+
+socket.on('watch:load', watch => renderWatchState(watch));
 socket.on('watch:sync', watch => {
   $('syncTime').textContent = formatTime(watch.time);
   suppressSync = true;
