@@ -67,6 +67,7 @@ function loadState() {
 
 let state = loadState();
 const online = new Map();
+const activeCalls = new Map();
 
 function persistState() {
   fs.writeFileSync(dataFile, JSON.stringify(state));
@@ -597,22 +598,69 @@ io.on('connection', socket => {
     }
   });
 
-  socket.on('call:start', async call => {
+  socket.on('call:start', call => {
     const user = socket.data.user;
     if (!user || !['voice_call', 'video_call'].includes(call?.kind)) return;
-    const recipient = Object.keys(state.profiles).find(memberEmail => memberEmail !== user.email && !isLegacyPlaceholder(memberEmail));
-    if (recipient) {
-      const label = call.kind === 'voice_call' ? 'voice call' : 'video call';
-      const body = online.get(recipient)?.size
-        ? `${user.name} is calling you`
-        : `Missed ${label} from ${user.name}`;
-      try {
-        await addNotification(recipient, user, call.kind, body);
-      } catch (error) {
-        console.error('DuoPrivate call notification save failed:', error.message);
-        socket.emit('app:error', { message: 'The call alert could not be saved.' });
-      }
+    const recipient = duoMembers.find(member => member.email !== user.email);
+    if (!recipient || !online.get(recipient.email)?.size) {
+      socket.emit('call:unavailable', { message: 'They are not online right now.' });
+      return;
     }
+    const callId = crypto.randomUUID();
+    const payload = {
+      callId,
+      kind: call.kind,
+      fromEmail: user.email,
+      fromName: user.name || 'Your person'
+    };
+    const timeout = setTimeout(() => {
+      const pending = activeCalls.get(callId);
+      if (!pending) return;
+      activeCalls.delete(callId);
+      io.to(`user:${pending.callerEmail}`).emit('call:missed', { callId });
+      io.to(`user:${pending.recipientEmail}`).emit('call:ended', { callId });
+    }, 45000);
+    activeCalls.set(callId, {
+      callerEmail: user.email,
+      recipientEmail: recipient.email,
+      callerSocketId: socket.id,
+      kind: call.kind,
+      timeout
+    });
+    io.to(`user:${recipient.email}`).emit('call:incoming', payload);
+    socket.emit('call:ringing', { callId, kind: call.kind, toName: recipient.name });
+  });
+
+  socket.on('call:accept', data => {
+    const user = socket.data.user;
+    const callId = String(data?.callId || '');
+    const pending = activeCalls.get(callId);
+    if (!user || !pending || pending.recipientEmail !== user.email) return;
+    clearTimeout(pending.timeout);
+    activeCalls.delete(callId);
+    const payload = { callId, kind: pending.kind };
+    io.to(`user:${pending.callerEmail}`).emit('call:accepted', payload);
+    io.to(`user:${pending.recipientEmail}`).emit('call:accepted', payload);
+  });
+
+  socket.on('call:decline', data => {
+    const user = socket.data.user;
+    const callId = String(data?.callId || '');
+    const pending = activeCalls.get(callId);
+    if (!user || !pending || pending.recipientEmail !== user.email) return;
+    clearTimeout(pending.timeout);
+    activeCalls.delete(callId);
+    io.to(`user:${pending.callerEmail}`).emit('call:declined', { callId });
+  });
+
+  socket.on('call:cancel', data => {
+    const user = socket.data.user;
+    const callId = String(data?.callId || '');
+    const pending = activeCalls.get(callId);
+    if (!user || !pending || pending.callerEmail !== user.email) return;
+    clearTimeout(pending.timeout);
+    activeCalls.delete(callId);
+    io.to(`user:${pending.recipientEmail}`).emit('call:ended', { callId });
   });
 
   socket.on('notifications:read', async () => {
