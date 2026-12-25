@@ -315,3 +315,14 @@ button.primary{background:var(--accent);color:#06271e;font-weight:700}
 .replyPreview{display:flex;align-items:center;gap:10px;padding:9px 14px;background:#17272d;border-left:3px solid #21c58e}.replyPreview>div{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}.replyPreview b{font-size:11px;color:#21c58e}.replyPreview span{font-size:13px;color:#d5e1e4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.replyPreview button{width:30px;height:30px;padding:0;background:transparent;font-size:22px;color:#aebac1}.replyQuote{display:flex;flex-direction:column;gap:2px;margin:0 0 7px;padding:6px 8px;border-left:3px solid #21c58e;border-radius:5px;background:rgb(0 0 0 / 16%);font-size:11px}.replyQuote b{color:#8fe5c8}.replyQuote span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d4e0e3}.messageEditButton{display:block;margin:5px 0 0 auto;padding:3px 7px;background:transparent;color:#b8d8ce;font-size:10px;font-weight:500}.chatBubble{touch-action:pan-y}
 
 .chatComposer .attachmentButton{width:auto;min-width:38px;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 7px;font-size:12px;white-space:nowrap}.chatComposer #chatMicBtn{min-width:36px}
+
+
+.incomingCallOverlay{position:fixed;z-index:200;inset:0;display:flex;align-items:center;justify-content:center;padding:22px;background:rgba(3,10,13,.88);backdrop-filter:blur(8px)}
+.incomingCallCard{width:min(100%,360px);padding:34px 24px 26px;text-align:center;background:#14232a;border:1px solid #2a414a;border-radius:24px;box-shadow:0 20px 70px rgba(0,0,0,.45)}
+.incomingCallIcon{width:76px;height:76px;margin:0 auto 22px;display:grid;place-items:center;border-radius:50%;background:#1b5948;color:#b9ffe5;font-size:32px}
+.incomingCallCard p{margin:0 0 8px;color:#9fb2b9;font-size:15px}
+.incomingCallCard h2{margin:0 0 30px;color:#f2f7f8;font-size:24px}
+.incomingCallActions{display:flex;gap:12px}
+.incomingCallActions button{flex:1;min-height:48px;border:0;border-radius:14px;background:#a93443;color:white;font-weight:700}
+.incomingCallActions button:last-child{background:#20bd88;color:#06271e}
+#outgoingCallOverlay .incomingCallActions button{background:#a93443;color:white}
