@@ -179,7 +179,7 @@ function openCall(kind, notify = true) {
     return;
   }
 
-  callUrl.pathname = '/';
+  callUrl.pathname = '/join';
   callUrl.search = new URLSearchParams({
     room: 'duoprivate-room-7f3c9a2e6b4d8f1c5a0e3b9d2c6f8a1e',
     name: me?.name || 'Private',
