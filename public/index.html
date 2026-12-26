@@ -172,13 +172,16 @@
   </header>
 
   <div class="watchControls">
+    <label class="watchSourceLabel" for="watchType">WATCH SOURCE</label>
     <select id="watchType">
       <option value="youtube">YouTube</option>
       <option value="video">Direct Video / Other</option>
-      <option value="screen">Netflix / TikTok / Instagram (via Screen Share)</option>
+      <option value="screen">Screen Share</option>
     </select>
-    <input id="watchUrl" placeholder="Paste YouTube or video URL..." />
-    <button id="loadWatchBtn" class="primary">Load</button>
+    <div class="watchUrlRow">
+      <input id="watchUrl" placeholder="Paste a YouTube or video link..." />
+      <button id="loadWatchBtn" class="primary">Load video</button>
+    </div>
   </div>
 
   <div class="playerWrap">
@@ -195,10 +198,10 @@
   </div>
 
   <div id="commentsDrawer" class="commentsDrawer">
-    <div class="commentsTitle">Live Movie Comments</div>
-    <div id="commentsList" class="commentsList"></div>
+    <div class="commentsTitle"><span>Live comments</span><span class="commentsHint">Share your thoughts while watching</span></div>
+    <div id="commentsList" class="commentsList"><p class="commentsEmpty">No comments yet. Start the conversation.</p></div>
     <div class="commentInputRow">
-      <input id="commentInput" placeholder="How do you feel right now about this scene?" />
+      <input id="commentInput" aria-label="Write a comment" placeholder="Write a comment..." />
       <button id="sendCommentBtn" class="primary">Send</button>
     </div>
   </div>
