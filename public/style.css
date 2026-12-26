@@ -326,3 +326,31 @@ button.primary{background:var(--accent);color:#06271e;font-weight:700}
 .incomingCallActions button{flex:1;min-height:48px;border:0;border-radius:14px;background:#a93443;color:white;font-weight:700}
 .incomingCallActions button:last-child{background:#20bd88;color:#06271e}
 #outgoingCallOverlay .incomingCallActions button{background:#a93443;color:white}
+
+
+/* Watch Together mobile layout */
+#watchView{height:100dvh;min-height:0;overflow:hidden;padding-bottom:70px}
+#watchView>.topbar{flex:0 0 auto}
+#watchView .watchControls{flex:0 0 auto;display:grid;grid-template-columns:1fr;gap:7px;padding:10px 14px}
+#watchView .watchSourceLabel{font-size:10px;letter-spacing:1.1px;font-weight:800;color:var(--muted)}
+#watchView .watchControls select{width:100%;margin:0;min-height:42px}
+#watchView .watchUrlRow{display:flex;gap:8px;min-width:0}
+#watchView .watchUrlRow input{flex:1;min-width:0;margin:0;height:44px;padding:0 12px}
+#watchView .watchUrlRow button{width:auto;min-width:94px;white-space:nowrap}
+#watchView .playerWrap{flex:1 1 auto;min-height:130px;padding:6px 10px}
+#watchView .playerBox{min-height:130px}
+#watchView .syncBar{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:8px 10px}
+#watchView .syncBar button{padding:9px 11px}
+#watchView .commentsDrawer{flex:0 0 27dvh;min-height:130px;max-height:27dvh;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#watchView .commentsTitle{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+#watchView .commentsHint{font-size:10px;font-weight:400;color:var(--muted)}
+#watchView .commentsList{min-height:38px;gap:6px}
+#watchView .commentsEmpty{margin:0;padding:8px 2px;color:var(--muted);font-size:12px}
+#watchView .commentInputRow{flex:0 0 auto;gap:8px}
+#watchView .commentInputRow input{height:44px;min-width:0;margin:0;padding:0 14px;border-radius:22px;background:#1c2a31}
+#watchView .commentInputRow button{width:auto;min-width:66px;border-radius:22px}
+#watchView .commentItem{padding:7px 10px}
+@media(max-height:700px){
+ #watchView .commentsDrawer{flex-basis:23dvh;max-height:23dvh}
+ #watchView .playerWrap{min-height:100px}
+}
