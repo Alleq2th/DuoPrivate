@@ -4,6 +4,7 @@ const { Server } = require('socket.io');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const webpush = require('web-push');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const app = express();
@@ -32,6 +33,11 @@ const sessionSecret = process.env.DUO_SESSION_SECRET || (supabaseServiceKey
   ? crypto.createHash('sha256').update(`DuoPrivate:${supabaseServiceKey}`).digest('hex')
   : '');
 const supabaseEnabled = Boolean(supabaseUrl && supabaseServiceKey);
+const vapidPublicKey = String(process.env.VAPID_PUBLIC_KEY || '').trim();
+const vapidPrivateKey = String(process.env.VAPID_PRIVATE_KEY || '').trim();
+const vapidSubject = String(process.env.VAPID_SUBJECT || 'mailto:admin@duoprivate.app').trim();
+const pushEnabled = Boolean(vapidPublicKey && vapidPrivateKey);
+if (pushEnabled) webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
 
 fs.mkdirSync(upDir, { recursive: true });
 app.use((req, res, next) => {
@@ -54,6 +60,26 @@ app.use('/uploads', requireAuth, (req, res, next) => {
   next();
 }, express.static(upDir));
 app.get('/healthz', (_req, res) => res.status(200).json({ ok: true }));
+app.get('/api/push/public-key', (_req, res) => res.json({ enabled: pushEnabled, publicKey: pushEnabled ? vapidPublicKey : '' }));
+app.post('/api/push/subscribe', requireAuth, async (req, res) => {
+  if (!pushEnabled || !supabaseEnabled) return res.status(503).json({ error: 'Background notifications are not configured yet.' });
+  const subscription = req.body?.subscription;
+  if (!subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth) return res.status(400).json({ error: 'Invalid push subscription.' });
+  try {
+    await supabaseRequest('duo_push_subscriptions?on_conflict=endpoint', { method: 'POST', body: { member_email: req.user.email, endpoint: subscription.endpoint, subscription, updated_at: new Date().toISOString() }, prefer: 'resolution=merge-duplicates,return=minimal' });
+    res.json({ ok: true });
+  } catch (error) {
+    console.error('DuoPrivate push subscription save failed:', error.message);
+    res.status(503).json({ error: 'Could not save this device notification subscription.' });
+  }
+});
+app.delete('/api/push/subscribe', requireAuth, async (req, res) => {
+  try {
+    const filter = new URLSearchParams({ member_email: 'eq.' + req.user.email, endpoint: 'eq.' + String(req.body?.endpoint || '') });
+    await supabaseRequest('duo_push_subscriptions?' + filter, { method: 'DELETE' });
+    res.json({ ok: true });
+  } catch (error) { res.status(503).json({ error: 'Could not remove this device subscription.' }); }
+});
 
 function emptyState() {
   return { chat: [], notifications: [], statuses: [], watch: { url: '', type: 'youtube', time: 0, playing: false }, comments: [], profiles: {} };
@@ -229,6 +255,27 @@ function publishPresence() {
   io.emit('presence:update', getPresence());
 }
 
+async function sendPushNotification(recipientEmail, item) {
+  if (!pushEnabled || !supabaseEnabled) return;
+  try {
+    const query = new URLSearchParams({ select: 'subscription', member_email: 'eq.' + recipientEmail });
+    const rows = await supabaseRequest('duo_push_subscriptions?' + query);
+    await Promise.all(rows.map(async row => {
+      try {
+        await webpush.sendNotification(row.subscription, JSON.stringify({
+          title: item.senderName || 'DuoPrivate',
+          body: item.body || 'You have a new notification.',
+          url: item.kind === 'voice_call' || item.kind === 'video_call' ? '/?incomingCall=1' : '/?openChat=1',
+          tag: item.kind === 'voice_call' || item.kind === 'video_call' ? 'duo-incoming-call' : 'duo-message',
+          kind: item.kind
+        }), { TTL: 3600 });
+      } catch (error) {
+        if (error.statusCode === 404 || error.statusCode === 410) await supabaseRequest('duo_push_subscriptions?endpoint=eq.' + encodeURIComponent(row.subscription.endpoint), { method: 'DELETE' });
+        else console.error('DuoPrivate push delivery failed:', error.message);
+      }
+    }));
+  } catch (error) { console.error('DuoPrivate push lookup failed:', error.message); }
+}
 async function addNotification(recipientEmail, sender, kind, body) {
   const item = {
     id: crypto.randomUUID(),
@@ -257,6 +304,7 @@ async function addNotification(recipientEmail, sender, kind, body) {
     persistState();
   }
   io.to(`user:${recipientEmail}`).emit('notification:new', item);
+  await sendPushNotification(recipientEmail, item);
 }
 
 function createSessionToken(user) {
@@ -428,6 +476,9 @@ io.use((socket, next) => {
 io.on('connection', socket => {
   const email = socket.data.user.email;
   socket.join(`user:${email}`);
+  for (const [callId, pending] of activeCalls) {
+    if (pending.recipientEmail === email) socket.emit('call:incoming', { callId, kind: pending.kind, fromEmail: pending.callerEmail, fromName: state.profiles[pending.callerEmail]?.name || 'Your person' });
+  }
   if (!online.has(email)) online.set(email, new Set());
   online.get(email).add(socket.id);
   publishPresence();
@@ -602,8 +653,13 @@ io.on('connection', socket => {
     const user = socket.data.user;
     if (!user || !['voice_call', 'video_call'].includes(call?.kind)) return;
     const recipient = duoMembers.find(member => member.email !== user.email);
-    if (!recipient || !online.get(recipient.email)?.size) {
-      socket.emit('call:unavailable', { message: 'They are not online right now.' });
+    if (!recipient) return;
+    if (!online.get(recipient.email)?.size) {
+      const callId = crypto.randomUUID();
+      const timeout = setTimeout(() => activeCalls.delete(callId), 45000);
+      activeCalls.set(callId, { callerEmail: user.email, recipientEmail: recipient.email, callerSocketId: socket.id, kind: call.kind, timeout });
+      addNotification(recipient.email, user, call.kind, call.kind === 'voice_call' ? 'Incoming voice call' : 'Incoming video call').catch(error => console.error('Call push failed:', error.message));
+      socket.emit('call:ringing', { callId, kind: call.kind, toName: recipient.name, waitingForPush: true });
       return;
     }
     const callId = crypto.randomUUID();
