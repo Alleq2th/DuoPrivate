@@ -188,7 +188,9 @@ function openCall(kind, notify = true) {
   }).toString();
 
   const frame = $('callFrame');
-  frame.allow = 'camera; microphone; display-capture; autoplay; clipboard-write; fullscreen';
+  frame.allow = 'camera; microphone; speaker-selection; display-capture; fullscreen; clipboard-read; clipboard-write; web-share; autoplay; picture-in-picture; screen-wake-lock';
+  frame.setAttribute('allowfullscreen', '');
+  frame.title = 'DuoPrivate voice and video call';
   frame.src = callUrl.toString();
   show('callView');
 }
@@ -511,6 +513,7 @@ function formatTime(time) {
   return `${String(Math.floor(time/60)).padStart(2,'0')}:${String(time%60).padStart(2,'0')}`;
 }
 function addComment(comment) {
+  $('commentsList').querySelector('.commentsEmpty')?.remove();
   const row = document.createElement('div');
   row.className = 'commentItem';
   row.innerHTML = `<span class="commentTime">[${formatTime(comment.videoTime)}]</span> <b>${escapeHtml(comment.user?.name || 'Private')}:</b> ${escapeHtml(comment.text || '')}`;
