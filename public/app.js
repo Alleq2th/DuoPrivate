@@ -93,7 +93,65 @@ function enterApp() {
   setAvatar($('myAvatarPreview'), me.avatar, 'DP');
   renderPartner();
   show('homeView');
+  setupPushNotifications().catch(error => console.error('DuoPrivate push setup failed:', error));
 }
+
+function urlBase64ToUint8Array(value) {
+  const padding = '='.repeat((4 - value.length % 4) % 4);
+  const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+}
+
+async function setupPushNotifications() {
+  const panel = $('pushSetupPanel');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    panel?.classList.add('hidden');
+    return;
+  }
+  if (Notification.permission === 'granted') {
+    await registerPushSubscription();
+    panel?.classList.add('hidden');
+  } else if (Notification.permission === 'denied') {
+    $('pushSetupText').textContent = 'Notifications are blocked in your browser settings. Allow them there to receive messages and calls when DuoPrivate is closed.';
+    $('enablePushNotifications').textContent = 'How to enable';
+    panel?.classList.remove('hidden');
+  } else {
+    panel?.classList.remove('hidden');
+  }
+}
+
+async function registerPushSubscription() {
+  const keyResponse = await fetch(apiUrl('/api/push/public-key'));
+  const config = await keyResponse.json();
+  if (!keyResponse.ok || !config.enabled || !config.publicKey) throw new Error('The server still needs its notification keys.');
+  const registration = await navigator.serviceWorker.register('/sw.js');
+  let subscription = await registration.pushManager.getSubscription();
+  if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(config.publicKey) });
+  const response = await fetch(apiUrl('/api/push/subscribe'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + authToken }, body: JSON.stringify({ subscription }) });
+  if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'Could not activate notifications.'); }
+}
+
+$('enablePushNotifications').onclick = async () => {
+  const button = $('enablePushNotifications');
+  button.disabled = true;
+  try {
+    if (Notification.permission === 'denied') throw new Error('Open your browser site settings, allow Notifications for DuoPrivate, then reopen the app.');
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') throw new Error('Notification permission was not granted. You can enable it later in browser settings.');
+    await registerPushSubscription();
+    $('pushSetupPanel').classList.add('hidden');
+    $('pushSetupText').textContent = 'Notifications are enabled on this device.';
+  } catch (error) {
+    $('pushSetupText').textContent = error.message;
+  } finally { button.disabled = false; }
+};
+
+navigator.serviceWorker?.addEventListener('message', event => {
+  if (event.data?.type === 'DUO_PUSH_OPEN') {
+    if (event.data.kind === 'voice_call' || event.data.kind === 'video_call') show('homeView');
+    else show('chatView');
+  }
+});
 
 $('loginBtn').onclick = login;
 $('emailInput').onkeydown = e => { if (e.key === 'Enter') login(); };
