@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#111b21" />
 <title>DuoPrivate</title>
 <link rel="stylesheet" href="style.css" />
+<link rel="manifest" href="/manifest.webmanifest" />
 </head>
 <body>
 <div id="loginView" class="screen center">
@@ -207,6 +208,7 @@
   </div>
 </div>
 
+<div id="pushSetupPanel" class="pushSetupPanel hidden" role="dialog" aria-live="polite"><div class="pushSetupCard"><div class="pushSetupIcon">🔔</div><h2>Stay connected on DuoPrivate</h2><p id="pushSetupText">Get notified when your person sends a message, photo, video, voice note, or starts a call, even when DuoPrivate is closed.</p><button id="enablePushNotifications" class="primary" type="button">Enable notifications</button><small>You can change this permission in your browser settings anytime.</small></div></div>
 <div id="activityToast" class="activityToast hidden">
   <span id="activityToastText"></span>
   <button id="activityToastAction" type="button">Open</button>
