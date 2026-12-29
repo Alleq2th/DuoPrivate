@@ -105,31 +105,84 @@ function urlBase64ToUint8Array(value) {
 async function setupPushNotifications() {
   const panel = $('pushSetupPanel');
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    panel?.classList.add('hidden');
+    if ($('pushSetupText')) $('pushSetupText').textContent = 'This browser does not support background notifications. Open DuoPrivate in Chrome.';
+    panel?.classList.remove('hidden');
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    $('pushSetupText').textContent = 'Chrome is blocking notifications. Open the site settings for DuoPrivate, change Notifications to Allow, then reload this page.';
+    $('enablePushNotifications').textContent = 'Try again';
+    panel?.classList.remove('hidden');
     return;
   }
   if (Notification.permission === 'granted') {
-    await registerPushSubscription();
-    panel?.classList.add('hidden');
-  } else if (Notification.permission === 'denied') {
-    $('pushSetupText').textContent = 'Notifications are blocked in your browser settings. Allow them there to receive messages and calls when DuoPrivate is closed.';
-    $('enablePushNotifications').textContent = 'How to enable';
-    panel?.classList.remove('hidden');
+    try {
+      const result = await registerPushSubscription();
+      $('pushSetupText').textContent = 'Notifications are active on this device.';
+      $('enablePushNotifications').textContent = 'Send test notification';
+      panel?.classList.remove('hidden');
+      $('enablePushNotifications').onclick = sendPushTest;
+    } catch (error) {
+      $('pushSetupText').textContent = 'Chrome permission is allowed, but DuoPrivate could not register this device: ' + error.message;
+      $('enablePushNotifications').textContent = 'Retry setup';
+      panel?.classList.remove('hidden');
+      $('enablePushNotifications').onclick = enablePushNotifications;
+    }
   } else {
+    $('pushSetupText').textContent = 'Allow notifications so DuoPrivate can alert you about new messages, photos, videos, voice notes, and calls when the app is closed.';
+    $('enablePushNotifications').textContent = 'Enable notifications';
     panel?.classList.remove('hidden');
+    $('enablePushNotifications').onclick = enablePushNotifications;
   }
 }
 
 async function registerPushSubscription() {
-  const keyResponse = await fetch(apiUrl('/api/push/public-key'));
+  const keyResponse = await fetch(apiUrl('/api/push/public-key'), { cache: 'no-store' });
   const config = await keyResponse.json();
-  if (!keyResponse.ok || !config.enabled || !config.publicKey) throw new Error('The server still needs its notification keys.');
-  const registration = await navigator.serviceWorker.register('/sw.js');
+  if (!keyResponse.ok || !config.enabled || !config.publicKey) throw new Error('Server VAPID keys are missing or the new server deployment is not live.');
+  const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+  await registration.update();
+  await navigator.serviceWorker.ready;
   let subscription = await registration.pushManager.getSubscription();
+  if (subscription) {
+    const currentKey = subscription.options?.applicationServerKey;
+    if (!currentKey) { await subscription.unsubscribe(); subscription = null; }
+  }
   if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(config.publicKey) });
-  const response = await fetch(apiUrl('/api/push/subscribe'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + authToken }, body: JSON.stringify({ subscription }) });
-  if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'Could not activate notifications.'); }
+  const response = await fetch(apiUrl('/api/push/subscribe'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + authToken }, body: JSON.stringify({ subscription: subscription.toJSON ? subscription.toJSON() : subscription }) });
+  if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'Could not save this device subscription.'); }
+  return subscription;
 }
+
+async function sendPushTest() {
+  const button = $('enablePushNotifications');
+  button.disabled = true;
+  try {
+    const response = await fetch(apiUrl('/api/push/test'), { method: 'POST', headers: { Authorization: 'Bearer ' + authToken } });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Test notification failed.');
+    $('pushSetupText').textContent = 'Test sent. Check your notification shade, including while DuoPrivate is in the background.';
+  } catch (error) { $('pushSetupText').textContent = error.message; }
+  finally { button.disabled = false; }
+}
+
+async function enablePushNotifications() {
+  const button = $('enablePushNotifications');
+  button.disabled = true;
+  try {
+    if (Notification.permission === 'denied') throw new Error('Open Chrome site settings, allow Notifications for DuoPrivate, then reload.');
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') throw new Error('Notification permission was not granted.');
+    await registerPushSubscription();
+    $('pushSetupText').textContent = 'Notifications are enabled. Sending a test now…';
+    $('enablePushNotifications').textContent = 'Send test notification';
+    $('enablePushNotifications').onclick = sendPushTest;
+    await sendPushTest();
+  } catch (error) {
+    $('pushSetupText').textContent = error.message;
+  } finally { button.disabled = false; }
+}
+$('enablePushNotifications').onclick = enablePushNotifications;
 
 $('enablePushNotifications').onclick = async () => {
   const button = $('enablePushNotifications');
@@ -351,6 +404,16 @@ function addChatMessage(m) {
  if(m.url&&!(m.viewOnce&&!mine)){const media=body.querySelector('img,video,audio');if(media)loadProtectedMedia(media,m.url).catch(()=>media.replaceWith(document.createTextNode('Media could not be loaded.')));if(!m.viewOnce){const save=document.createElement('a');save.className='mediaDownload';save.href='#';save.textContent='Download / Save';save.onclick=async e=>{e.preventDefault();try{const r=await fetch(apiUrl(m.url),{headers:{Authorization:`Bearer ${authToken}`}});if(!r.ok)throw Error('Download failed');const u=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=u;a.download=m.fileName||'duoprivate-media';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}catch(e){alert(e.message);}};row.appendChild(save);}}
  const time=document.createElement('span');time.className='chatTime';time.textContent=m.at?new Date(m.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';if(m.editedAt)time.textContent+=' · edited';row.appendChild(time);
  if(mine&&m.type==='text'&&m.id&&Date.now()-Number(m.at||0)<=900000){const edit=document.createElement('button');edit.type='button';edit.className='messageEditButton';edit.textContent='Edit';edit.onclick=()=>{const v=prompt('Edit your message',m.text||'');if(v&&v.trim()&&v.trim()!==m.text)socket.emit('chat:edit',{id:m.id,text:v.trim()});};row.appendChild(edit);}
+ row.addEventListener('click', event => {
+   if (event.target.closest('button,a,video,audio,input')) return;
+   if (!m.id) return;
+   document.querySelectorAll('.messageActionMenu').forEach(menu => menu.remove());
+   const menu = document.createElement('div'); menu.className = 'messageActionMenu';
+   const reply = document.createElement('button'); reply.type = 'button'; reply.textContent = 'Reply'; reply.onclick = () => { setReplyTo(m); menu.remove(); };
+   menu.appendChild(reply);
+   if (mine) { const del = document.createElement('button'); del.type = 'button'; del.className = 'dangerAction'; del.textContent = 'Delete'; del.onclick = () => { if (confirm('Delete this message for both of you?')) socket.emit('chat:delete', { id: m.id }); menu.remove(); }; menu.appendChild(del); }
+   row.appendChild(menu);
+ });
  let p=null;row.addEventListener('pointerdown',e=>p={x:e.clientX,y:e.clientY});row.addEventListener('pointerup',e=>{if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p=null;if(dx>55&&Math.abs(dy)<45&&m.id)setReplyTo(m);});
  $('chatMessages').appendChild(row);$('chatMessages').scrollTop=$('chatMessages').scrollHeight;$('contactPreview').textContent=m.type==='image'?(m.viewOnce?'View-once photo':'Photo'):m.type==='video'?'Video':m.type==='audio'?'Voice message':m.text||'Message';
 }
@@ -360,6 +423,7 @@ $('cancelReply').onclick=clearReplyTo;
 function sendChatText(){const text=$('chatInput').value.trim();if(!text)return;socket.emit('chat:msg',{type:'text',text,replyTo:replyToMessage});$('chatInput').value='';clearReplyTo();}
 function updateEditedMessage(d){const row=[...document.querySelectorAll('.chatBubble')].find(x=>x.dataset.messageId===d.id);if(!row)return;const body=row.querySelector('.messageBody');if(body)body.textContent=d.text;const time=row.querySelector('.chatTime');if(time&&!time.textContent.includes('edited'))time.textContent+=' · edited';row.querySelector('.messageEditButton')?.remove();}
 socket.on('chat:edited',updateEditedMessage);
+socket.on('chat:deleted', d => { const row=[...document.querySelectorAll('.chatBubble')].find(x=>x.dataset.messageId===d.id); row?.remove(); if(replyToMessage?.id===d.id) clearReplyTo(); });
 
 function updateNotificationBadge() {
   const unread = notifications.filter(item => !item.readAt).length;
@@ -426,10 +490,17 @@ function receiveNotification(item) {
 }
 $('chatSendBtn').onclick = sendChatText;
 $('chatInput').onkeydown = e => { if (e.key === 'Enter') sendChatText(); };
-$('chatImageBtn').onclick = () => $('chatImage').click();
-$('chatVideoBtn').onclick = () => $('chatVideo').click();
-$('chatVideo').onchange = e => e.target.files[0] && sendFile(e.target.files[0], 'video').catch(error => alert(error.message));
-$('chatImage').onchange = e => e.target.files[0] && sendFile(e.target.files[0], 'image').catch(error => alert(error.message));
+$('chatImageBtn').onclick = () => $('mediaOptions').classList.remove('hidden');
+$('chatVideoBtn').onclick = () => $('mediaOptions').classList.remove('hidden');
+$('closeMediaOptions').onclick = () => $('mediaOptions').classList.add('hidden');
+$('takePhotoOption').onclick = () => { $('mediaOptions').classList.add('hidden'); $('chatCameraPhoto').click(); };
+$('recordVideoOption').onclick = () => { $('mediaOptions').classList.add('hidden'); $('chatCameraVideo').click(); };
+$('choosePhotoOption').onclick = () => { $('mediaOptions').classList.add('hidden'); $('chatImage').click(); };
+$('chooseVideoOption').onclick = () => { $('mediaOptions').classList.add('hidden'); $('chatVideo').click(); };
+$('chatVideo').onchange = e => { if(e.target.files[0]) sendFile(e.target.files[0], 'video').catch(error => alert(error.message)); e.target.value=''; };
+$('chatImage').onchange = e => { if(e.target.files[0]) sendFile(e.target.files[0], 'image').catch(error => alert(error.message)); e.target.value=''; };
+$('chatCameraPhoto').onchange = e => { if(e.target.files[0]) sendFile(e.target.files[0], 'image').catch(error => alert(error.message)); e.target.value=''; };
+$('chatCameraVideo').onchange = e => { if(e.target.files[0]) sendFile(e.target.files[0], 'video').catch(error => alert(error.message)); e.target.value=''; };
 
 async function sendFile(file, type) {
   const dataUrl = await new Promise((resolve, reject) => {
