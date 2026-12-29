@@ -3,7 +3,7 @@ self.addEventListener('push', event => {
   try { data = event.data ? event.data.json() : {}; } catch {}
   event.waitUntil(self.registration.showNotification(data.title || 'DuoPrivate', {
     body: data.body || 'You have a new notification.',
-    icon: '/favicon.ico', badge: '/favicon.ico',
+    
     tag: data.tag || 'duo-notification', renotify: true,
     data: { url: data.url || '/', kind: data.kind || 'message' },
     actions: data.kind === 'voice_call' || data.kind === 'video_call'
