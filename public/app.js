@@ -117,11 +117,8 @@ async function setupPushNotifications() {
   }
   if (Notification.permission === 'granted') {
     try {
-      const result = await registerPushSubscription();
-      $('pushSetupText').textContent = 'Notifications are active on this device.';
-      $('enablePushNotifications').textContent = 'Send test notification';
-      panel?.classList.remove('hidden');
-      $('enablePushNotifications').onclick = sendPushTest;
+      await registerPushSubscription();
+      panel?.classList.add('hidden');
     } catch (error) {
       $('pushSetupText').textContent = 'Chrome permission is allowed, but DuoPrivate could not register this device: ' + error.message;
       $('enablePushNotifications').textContent = 'Retry setup';
@@ -143,12 +140,15 @@ async function registerPushSubscription() {
   const registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
   await registration.update();
   await navigator.serviceWorker.ready;
+  const applicationServerKey = urlBase64ToUint8Array(config.publicKey);
   let subscription = await registration.pushManager.getSubscription();
   if (subscription) {
-    const currentKey = subscription.options?.applicationServerKey;
-    if (!currentKey) { await subscription.unsubscribe(); subscription = null; }
+    const existingKey = subscription.options?.applicationServerKey;
+    const existingBytes = existingKey ? new Uint8Array(existingKey) : new Uint8Array();
+    const sameKey = existingBytes.length === applicationServerKey.length && existingBytes.every((byte, index) => byte === applicationServerKey[index]);
+    if (!sameKey) { await subscription.unsubscribe(); subscription = null; }
   }
-  if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(config.publicKey) });
+  if (!subscription) subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
   const response = await fetch(apiUrl('/api/push/subscribe'), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + authToken }, body: JSON.stringify({ subscription: subscription.toJSON ? subscription.toJSON() : subscription }) });
   if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || 'Could not save this device subscription.'); }
   return subscription;
