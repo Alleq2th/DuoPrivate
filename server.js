@@ -61,6 +61,39 @@ app.use('/uploads', requireAuth, (req, res, next) => {
 }, express.static(upDir));
 app.get('/healthz', (_req, res) => res.status(200).json({ ok: true }));
 app.get('/api/push/public-key', (_req, res) => res.json({ enabled: pushEnabled, publicKey: pushEnabled ? vapidPublicKey : '' }));
+app.get('/api/push/status', requireAuth, async (req, res) => {
+  try {
+    const query = new URLSearchParams({ select: 'endpoint', member_email: 'eq.' + req.user.email });
+    const rows = await supabaseRequest('duo_push_subscriptions?' + query);
+    res.json({ enabled: pushEnabled && supabaseEnabled, vapidConfigured: pushEnabled, databaseConfigured: supabaseEnabled, subscriptions: rows.length });
+  } catch (error) {
+    console.error('DuoPrivate push status failed:', error.message);
+    res.status(503).json({ enabled: false, error: 'Could not check notification storage.' });
+  }
+});
+app.post('/api/push/test', requireAuth, async (req, res) => {
+  if (!pushEnabled || !supabaseEnabled) return res.status(503).json({ error: 'Push keys or Supabase are not configured.' });
+  try {
+    const query = new URLSearchParams({ select: 'subscription', member_email: 'eq.' + req.user.email });
+    const rows = await supabaseRequest('duo_push_subscriptions?' + query);
+    if (!rows.length) return res.status(404).json({ error: 'This device is not subscribed yet. Enable notifications first.' });
+    const results = await Promise.all(rows.map(async row => {
+      try {
+        await webpush.sendNotification(row.subscription, JSON.stringify({ title: 'DuoPrivate test', body: 'Notifications are working on this device.', url: '/?openChat=1', tag: 'duo-test', kind: 'test' }));
+        return true;
+      } catch (error) {
+        console.error('DuoPrivate test push failed:', error.statusCode, error.message);
+        if (error.statusCode === 404 || error.statusCode === 410) await supabaseRequest('duo_push_subscriptions?endpoint=eq.' + encodeURIComponent(row.subscription.endpoint), { method: 'DELETE' });
+        return false;
+      }
+    }));
+    if (!results.some(Boolean)) return res.status(502).json({ error: 'The push provider rejected this device subscription. Re-enable notifications.' });
+    res.json({ ok: true, sent: results.filter(Boolean).length });
+  } catch (error) {
+    console.error('DuoPrivate test push failed:', error.message);
+    res.status(503).json({ error: 'The test notification could not be sent.' });
+  }
+});
 app.post('/api/push/subscribe', requireAuth, async (req, res) => {
   if (!pushEnabled || !supabaseEnabled) return res.status(503).json({ error: 'Background notifications are not configured yet.' });
   const subscription = req.body?.subscription;
@@ -116,7 +149,9 @@ async function supabaseRequest(route, { method = 'GET', body, prefer } = {}) {
     throw error;
   }
   if (response.status === 204) return null;
-  return response.json();
+  const responseText = await response.text();
+  if (!responseText) return null;
+  try { return JSON.parse(responseText); } catch { return responseText; }
 }
 
 function mapCloudProfile(row) {
@@ -624,6 +659,34 @@ io.on('connection', socket => {
     } catch (error) {
       console.error('DuoPrivate message edit failed:', error.message);
       socket.emit('app:error', { message: 'Your message could not be edited.' });
+    }
+  });
+
+  socket.on('chat:delete', async payload => {
+    const user = socket.data.user;
+    const id = String(payload?.id || '').slice(0, 80);
+    if (!user || !id) return;
+    try {
+      if (supabaseEnabled) {
+        const filter = new URLSearchParams({ id: 'eq.' + id, sender_email: 'eq.' + user.email });
+        const rows = await supabaseRequest('duo_messages?' + filter + '&select=id', { method: 'DELETE', prefer: 'return=representation' });
+        if (!rows.length) {
+          socket.emit('app:error', { message: 'Only the sender can delete this message.' });
+          return;
+        }
+      } else {
+        const index = state.chat.findIndex(message => message.id === id && message.user.email === user.email);
+        if (index < 0) {
+          socket.emit('app:error', { message: 'Only the sender can delete this message.' });
+          return;
+        }
+        state.chat.splice(index, 1);
+        persistState();
+      }
+      io.emit('chat:deleted', { id, email: user.email });
+    } catch (error) {
+      console.error('DuoPrivate message delete failed:', error.message);
+      socket.emit('app:error', { message: 'This message could not be deleted.' });
     }
   });
 
