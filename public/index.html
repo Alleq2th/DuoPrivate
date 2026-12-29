@@ -132,6 +132,11 @@
   <label class="viewOnceToggle"><input id="viewOnceToggle" type="checkbox" /> View once for next photo</label>
   <input id="chatImage" type="file" accept="image/*" hidden />
   <input id="chatVideo" type="file" accept="video/*" hidden />
+  <input id="chatCameraPhoto" type="file" accept="image/*" capture="environment" hidden />
+  <input id="chatCameraVideo" type="file" accept="video/*" capture="environment" hidden />
+  <div id="mediaOptions" class="mediaOptions hidden" role="dialog" aria-modal="true" aria-label="Send media">
+    <div class="mediaOptionsCard"><h3>Send media</h3><button id="takePhotoOption" type="button">Take a photo</button><button id="recordVideoOption" type="button">Record a video</button><button id="choosePhotoOption" type="button">Choose photo from device</button><button id="chooseVideoOption" type="button">Choose video from device</button><button id="closeMediaOptions" type="button" class="mediaCancel">Cancel</button></div>
+  </div>
 </div>
 
 <div id="incomingCallOverlay" class="incomingCallOverlay hidden" role="dialog" aria-modal="true">
