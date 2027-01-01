@@ -184,21 +184,6 @@ async function enablePushNotifications() {
 }
 $('enablePushNotifications').onclick = enablePushNotifications;
 
-$('enablePushNotifications').onclick = async () => {
-  const button = $('enablePushNotifications');
-  button.disabled = true;
-  try {
-    if (Notification.permission === 'denied') throw new Error('Open your browser site settings, allow Notifications for DuoPrivate, then reopen the app.');
-    const permission = await Notification.requestPermission();
-    if (permission !== 'granted') throw new Error('Notification permission was not granted. You can enable it later in browser settings.');
-    await registerPushSubscription();
-    $('pushSetupPanel').classList.add('hidden');
-    $('pushSetupText').textContent = 'Notifications are enabled on this device.';
-  } catch (error) {
-    $('pushSetupText').textContent = error.message;
-  } finally { button.disabled = false; }
-};
-
 navigator.serviceWorker?.addEventListener('message', event => {
   if (event.data?.type === 'DUO_PUSH_OPEN') {
     if (event.data.kind === 'voice_call' || event.data.kind === 'video_call') show('homeView');
